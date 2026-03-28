@@ -6,13 +6,37 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A1DEC9A22F4758B500BF90E0 /* GLTFKit2 in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */; };
+		A1DEC9A52F47593C00BF90E0 /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9A42F47593C00BF90E0 /* Auth */; };
+		A1DEC9A72F47593C00BF90E0 /* Functions in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9A62F47593C00BF90E0 /* Functions */; };
+		A1DEC9A92F47593C00BF90E0 /* PostgREST in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9A82F47593C00BF90E0 /* PostgREST */; };
+		A1DEC9AB2F47593C00BF90E0 /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9AA2F47593C00BF90E0 /* Realtime */; };
+		A1DEC9AD2F47593C00BF90E0 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9AC2F47593C00BF90E0 /* Storage */; };
+		A1DEC9AF2F47593C00BF90E0 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9AE2F47593C00BF90E0 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		A1EDAE032F3F9D240078CA88 /* LayRuna.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LayRuna.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = LayRuna.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1CDEC822F477AC200D4BED0 /* Exceptions for "LayRuna" folder in "LayRuna" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1EDAE022F3F9D240078CA88 /* LayRuna */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A1EDAE052F3F9D240078CA88 /* LayRuna */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1CDEC822F477AC200D4BED0 /* Exceptions for "LayRuna" folder in "LayRuna" target */,
+			);
 			path = LayRuna;
 			sourceTree = "<group>";
 		};
@@ -23,16 +47,32 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1DEC9AF2F47593C00BF90E0 /* Supabase in Frameworks */,
+				A1DEC9AD2F47593C00BF90E0 /* Storage in Frameworks */,
+				A1DEC9A92F47593C00BF90E0 /* PostgREST in Frameworks */,
+				A1DEC9A72F47593C00BF90E0 /* Functions in Frameworks */,
+				A1DEC9A52F47593C00BF90E0 /* Auth in Frameworks */,
+				A1DEC9AB2F47593C00BF90E0 /* Realtime in Frameworks */,
+				A1DEC9A22F4758B500BF90E0 /* GLTFKit2 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A1DEC9A32F47593C00BF90E0 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		A1EDADFA2F3F9D240078CA88 = {
 			isa = PBXGroup;
 			children = (
 				A1EDAE052F3F9D240078CA88 /* LayRuna */,
+				A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */,
+				A1DEC9A32F47593C00BF90E0 /* Frameworks */,
 				A1EDAE042F3F9D240078CA88 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -52,6 +92,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1EDAE0E2F3F9D250078CA88 /* Build configuration list for PBXNativeTarget "LayRuna" */;
 			buildPhases = (
+				A1EDAE132F3F9D260078CA89 /* Generate Secrets */,
 				A1EDADFF2F3F9D240078CA88 /* Sources */,
 				A1EDAE002F3F9D240078CA88 /* Frameworks */,
 				A1EDAE012F3F9D240078CA88 /* Resources */,
@@ -65,6 +106,13 @@
 			);
 			name = LayRuna;
 			packageProductDependencies = (
+				A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */,
+				A1DEC9A42F47593C00BF90E0 /* Auth */,
+				A1DEC9A62F47593C00BF90E0 /* Functions */,
+				A1DEC9A82F47593C00BF90E0 /* PostgREST */,
+				A1DEC9AA2F47593C00BF90E0 /* Realtime */,
+				A1DEC9AC2F47593C00BF90E0 /* Storage */,
+				A1DEC9AE2F47593C00BF90E0 /* Supabase */,
 			);
 			productName = LayRuna;
 			productReference = A1EDAE032F3F9D240078CA88 /* LayRuna.app */;
@@ -94,6 +142,10 @@
 			);
 			mainGroup = A1EDADFA2F3F9D240078CA88;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+				A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A1EDAE042F3F9D240078CA88 /* Products */;
 			projectDirPath = "";
@@ -114,6 +166,30 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		A1EDAE132F3F9D260078CA89 /* Generate Secrets */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${SRCROOT}/Secrets.xcconfig",
+			);
+			name = "Generate Secrets";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"${SRCROOT}/LayRuna/GeneratedSecrets.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Write GeneratedSecrets.swift from Secrets.xcconfig (project root)\nCONFIG=\"${SRCROOT}/Secrets.xcconfig\"\nOUT=\"${SRCROOT}/LayRuna/GeneratedSecrets.swift\"\n\nget_val() {\n  if [ -f \"$CONFIG\" ]; then\n    grep \"^$1 = \" \"$CONFIG\" 2>/dev/null | sed 's/^[^=]*= *//;s/ *$//'\n  else\n    echo \"\"\n  fi\n}\n\nescape_swift() {\n  printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'\n}\n\nANON=$(get_val 'SUPABASE_ANON_KEY')\nURL=$(get_val 'SUPABASE_URL')\nOPENAI=$(get_val 'OPENAI_API_KEY')\nELEVEN=$(get_val 'ELEVENLABS_API_KEY')\n\n# Default URL if empty\n[ -z \"$URL\" ] && URL=\"https://hnbhnxbdxrkkprppfwks.supabase.co\"\n\nANON_ESC=$(escape_swift \"$ANON\")\nURL_ESC=$(escape_swift \"$URL\")\nOPENAI_ESC=$(escape_swift \"$OPENAI\")\nELEVEN_ESC=$(escape_swift \"$ELEVEN\")\n\ncat > \"$OUT\" << EOF\n// Auto-generated at build time from Secrets.xcconfig. Do not edit.\nimport Foundation\n\nenum GeneratedSecrets {\n    static let supabaseURL: String = \"$URL_ESC\"\n    static let supabaseAnonKey: String = \"$ANON_ESC\"\n    static let openAIKey: String = \"$OPENAI_ESC\"\n    static let elevenLabsKey: String = \"$ELEVEN_ESC\"\n}\nEOF\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		A1EDADFF2F3F9D240078CA88 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -127,6 +203,7 @@
 /* Begin XCBuildConfiguration section */
 		A1EDAE0C2F3F9D250078CA88 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -191,6 +268,7 @@
 		};
 		A1EDAE0D2F3F9D250078CA88 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -246,16 +324,86 @@
 			};
 			name = Release;
 		};
+		A1EDAE0D2F3F9D250078CAA0 /* TestFlight */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = W6LU77N7BQ;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "TESTFLIGHT_BUILD $(inherited)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = TestFlight;
+		};
 		A1EDAE0F2F3F9D250078CA88 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = LayRuna/LayRuna.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = W6LU77N7BQ;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LayRuna/Info.plist;
+				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LayRuna needs microphone access for pronunciation practice and conversation with your AI tutor.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to evaluate your pronunciation and transcribe your conversations.";
+				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
+				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
+				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -280,14 +428,25 @@
 		};
 		A1EDAE102F3F9D250078CA88 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = LayRuna/LayRuna.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = W6LU77N7BQ;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LayRuna/Info.plist;
+				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LayRuna needs microphone access for pronunciation practice and conversation with your AI tutor.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to evaluate your pronunciation and transcribe your conversations.";
+				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
+				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
+				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -310,6 +469,50 @@
 			};
 			name = Release;
 		};
+		A1EDAE102F3F9D250078CAA0 /* TestFlight */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1EDAE112F3F9D250078CA89 /* LayRuna.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = LayRuna/LayRuna.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = W6LU77N7BQ;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LayRuna/Info.plist;
+				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "LayRuna needs microphone access for pronunciation practice and conversation with your AI tutor.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to evaluate your pronunciation and transcribe your conversations.";
+				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
+				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
+				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.necole.LayRuna;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "TESTFLIGHT_BUILD $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TestFlight;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -318,6 +521,7 @@
 			buildConfigurations = (
 				A1EDAE0C2F3F9D250078CA88 /* Debug */,
 				A1EDAE0D2F3F9D250078CA88 /* Release */,
+				A1EDAE0D2F3F9D250078CAA0 /* TestFlight */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -327,11 +531,69 @@
 			buildConfigurations = (
 				A1EDAE0F2F3F9D250078CA88 /* Debug */,
 				A1EDAE102F3F9D250078CA88 /* Release */,
+				A1EDAE102F3F9D250078CAA0 /* TestFlight */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase-community/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.5.1;
+			};
+		};
+		A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/warrenm/GLTFKit2";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.5.15;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */;
+			productName = GLTFKit2;
+		};
+		A1DEC9A42F47593C00BF90E0 /* Auth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Auth;
+		};
+		A1DEC9A62F47593C00BF90E0 /* Functions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Functions;
+		};
+		A1DEC9A82F47593C00BF90E0 /* PostgREST */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = PostgREST;
+		};
+		A1DEC9AA2F47593C00BF90E0 /* Realtime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Realtime;
+		};
+		A1DEC9AC2F47593C00BF90E0 /* Storage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Storage;
+		};
+		A1DEC9AE2F47593C00BF90E0 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A1EDADFB2F3F9D240078CA88 /* Project object */;
 }

@@ -1,0 +1,14 @@
+// LayRuna build configuration. API keys are injected into Info.plist at build time.
+// Placeholders below are overridden when Secrets.xcconfig exists and is included.
+SUPABASE_URL = https://hnbhnxbdxrkkprppfwks.supabase.co
+SUPABASE_ANON_KEY = YOUR_SUPABASE_ANON_KEY_HERE
+OPENAI_API_KEY = YOUR_OPENAI_KEY_HERE
+ELEVENLABS_API_KEY = YOUR_ELEVENLABS_KEY_HERE
+
+// Include last so Secrets.xcconfig overrides the placeholders above.
+#include "Secrets.xcconfig"
+
+INFOPLIST_KEY_SUPABASE_URL = $(SUPABASE_URL)
+INFOPLIST_KEY_SUPABASE_ANON_KEY = $(SUPABASE_ANON_KEY)
+INFOPLIST_KEY_OPENAI_API_KEY = $(OPENAI_API_KEY)
+INFOPLIST_KEY_ELEVENLABS_API_KEY = $(ELEVENLABS_API_KEY)

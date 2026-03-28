@@ -1,0 +1,59 @@
+{
+  "tutorial.welcome.title": "Bienvenido a LayRuna",
+  "tutorial.welcome.subtitle": "Te mostraremos cómo dominar el {language} con tu compañero de aprendizaje con IA",
+  "tutorial.feature.flashcards": "Tarjetas",
+  "tutorial.feature.conversation": "Conversación",
+  "tutorial.feature.progress": "Progreso",
+
+  "tutorial.flashcards.step": "TARJETAS",
+  "tutorial.flashcards.title": "Aprende vocabulario con tarjetas inteligentes",
+  "tutorial.flashcards.hint": "Toca la tarjeta para voltearla",
+  "tutorial.flashcards.instruction": "Verás la frase en tu idioma y tendrás que recordar la traducción en {language}. ¡Toca para comprobar tu respuesta!",
+  "tutorial.flashcards.speak_hint": "Di la palabra en voz alta",
+  "tutorial.flashcards.speak_instruction": "Practica la pronunciación diciendo cada palabra. ¡Nuestra IA te dará feedback instantáneo!",
+
+  "tutorial.speak.step": "HABLA",
+  "tutorial.speak.title": "Practica tu pronunciación",
+  "tutorial.speak.hint": "Toca el micrófono para hablar",
+  "tutorial.speak.instruction": "Cuando veas el micrófono, tócalo y di la palabra. ¡Nuestra IA escucha y puntúa tu pronunciación!",
+
+  "tutorial.cafe.step": "CONVERSACIÓN",
+  "tutorial.cafe.title": "Practica con tutores de IA",
+  "tutorial.cafe.instruction": "Mantén conversaciones reales con nuestros tutores de IA. Te ayudarán a usar el vocabulario nuevo de forma natural mientras habláis de temas que te gustan.",
+  "tutorial.cafe.hint": "Conoce a tus tutores personales",
+
+  "tutorial.games.step": "JUEGOS",
+  "tutorial.games.title": "Aprende jugando",
+  "tutorial.games.instruction": "Ponte a prueba con juegos divertidos que refuerzan lo que has aprendido. ¡Compite contigo mismo y sigue tus mejores puntuaciones!",
+  "tutorial.games.hint": "Juega para aprender más rápido",
+
+  "tutorial.progress.step": "PROGRESO",
+  "tutorial.progress.title": "Sigue tu viaje",
+  "tutorial.progress.instruction": "Mira cómo crecen tus habilidades con seguimiento detallado. ¡Establece objetivos, consigue rachas y ve hasta dónde has llegado!",
+  "tutorial.progress.hint": "Ve tu mejora",
+
+  "tutorial.ready.title": "¡Todo listo!",
+  "tutorial.ready.subtitle": "Empecemos tu viaje con el {language}",
+  "tutorial.ready.button": "Empezar a aprender",
+
+  "tutorial.button.continue": "Continuar",
+  "tutorial.button.skip": "Saltar",
+  "tutorial.button.get_started": "Empezar",
+  "tutorial.button.next": "Siguiente",
+  "tutorial.button.back": "Atrás",
+
+  "onboarding.select_base.title": "¿Qué idioma hablas?",
+  "onboarding.select_base.subtitle": "Este es el idioma que usaremos para enseñarte",
+  "onboarding.select_target.title": "¿Qué quieres aprender?",
+  "onboarding.select_target.subtitle": "Elige el idioma que quieres dominar",
+  "onboarding.tutor.title": "Elige tu tutor",
+  "onboarding.tutor.subtitle": "Escoge una personalidad que se adapte a tu estilo de aprendizaje",
+
+  "assessment.title": "Prueba de nivel rápida",
+  "assessment.subtitle": "Encontremos el nivel adecuado para ti",
+  "assessment.question_count": "Pregunta {current} de {total}",
+  "assessment.loading": "Analizando tus respuestas...",
+  "assessment.complete.title": "¡Muy bien!",
+  "assessment.complete.level": "Tu nivel recomendado: {level}",
+  "assessment.complete.start": "Empezar a aprender"
+}

@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      position: fixed;
+      inset: 0;
+      background: transparent;
+      overflow: hidden;
+      -webkit-overflow-scrolling: none;
+      touch-action: manipulation;
+    }
+    #video {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
+      min-width: 100%;
+      min-height: 100%;
+      object-fit: cover;
+      background: transparent;
+      display: block;
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+    }
+  </style>
+</head>
+<body>
+  <video id="video" playsinline webkit-playsinline autoplay muted disablepictureinpicture disableremoteplayback></video>
+  <script>
+    /**
+     * Bump when changing this file so Xcode console can prove the **installed app** picked up the new HTML.
+     * If logs still show old strings (e.g. "8s + 800ms"), you are not running this revision — Clean Build Folder, delete app, reinstall.
+     */
+    var LAYRUNA_ANAM_HTML_REVISION = '20260223-v5';
+
+    /** Pin SDK so production behavior doesn’t drift; fallbacks if a version is unavailable. */
+    var ANAM_SDK_IMPORT_URLS = [
+      'https://cdn.jsdelivr.net/npm/@anam-ai/js-sdk@4.8.0/+esm',
+      'https://cdn.jsdelivr.net/npm/@anam-ai/js-sdk@4.7.1/+esm',
+      'https://cdn.jsdelivr.net/npm/@anam-ai/js-sdk/+esm',
+      'https://esm.sh/@anam-ai/js-sdk@4.8.0',
+      'https://esm.sh/@anam-ai/js-sdk'
+    ];
+
+    function postEvent(type, detail) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.anamEvents) {
+          window.webkit.messageHandlers.anamEvents.postMessage({ type: type, detail: detail != null ? detail : null });
+        }
+      } catch (e) {
+        console.error('anam postEvent', e);
+      }
+    }
+
+    /**
+     * Deep stringify for Anam ClientError / fetch errors — surfaces status, body, stack, custom fields.
+     * Keep under ~8k chars so WKWebView / native logging doesn’t truncate everything.
+     */
+    function serializeError(e, step) {
+      var max = 8000;
+      var out = [];
+      out.push('[' + (step || 'error') + ']');
+      if (e === null || e === undefined) {
+        return out.join(' ') + ' | (null/undefined)';
+      }
+      if (typeof e === 'string') {
+        return out.join(' ') + ' | ' + e.slice(0, max);
+      }
+      try {
+        out.push('type=' + typeof e);
+        if (e.name) out.push('name=' + String(e.name));
+        if (e.message) out.push('message=' + String(e.message).slice(0, 2000));
+        if (e.stack) out.push('stack=' + String(e.stack).slice(0, 2500));
+
+        var knownKeys = [
+          'status', 'statusCode', 'code', 'body', 'data', 'response', 'details',
+          'errorCode', 'httpStatus', 'url', 'reason', 'description',
+          'error', 'innerError', 'originalError', 'cause'
+        ];
+        var i;
+        for (i = 0; i < knownKeys.length; i++) {
+          var k = knownKeys[i];
+          if (e[k] !== undefined && e[k] !== null) {
+            try {
+              var v = e[k];
+              if (v instanceof Error) {
+                out.push(k + '={' + serializeError(v, 'nested').slice(0, 1500) + '}');
+              } else if (typeof v === 'object') {
+                out.push(k + '=' + JSON.stringify(v).slice(0, 1200));
+              } else {
+                out.push(k + '=' + String(v).slice(0, 800));
+              }
+            } catch (ignore) {}
+          }
+        }
+
+        if (e.cause && e.cause !== e) {
+          try {
+            out.push('cause=' + serializeError(e.cause, 'cause').slice(0, 1500));
+          } catch (ignore2) {}
+        }
+
+        try {
+          var seen = {};
+          for (var p in e) {
+            if (!Object.prototype.hasOwnProperty.call(e, p)) continue;
+            if (knownKeys.indexOf(p) >= 0) continue;
+            if (p === 'stack' || p === 'message' || p === 'name') continue;
+            try {
+              var val = e[p];
+              if (typeof val === 'function') continue;
+              if (typeof val === 'object' && val !== null) {
+                out.push(p + '=' + JSON.stringify(val).slice(0, 600));
+              } else {
+                out.push(p + '=' + String(val).slice(0, 400));
+              }
+            } catch (ignore3) {}
+          }
+        } catch (ignore4) {}
+
+        var s = out.join(' | ');
+        if (s.length > max) s = s.slice(0, max) + '…(truncated)';
+        return s;
+      } catch (outer) {
+        return out.join(' ') + ' | serializeError_failed: ' + String(outer);
+      }
+    }
+
+    function reportVideoDebug(reason) {
+      var v = document.getElementById('video');
+      if (!v) return;
+      var msg = reason + ' w=' + v.videoWidth + ' h=' + v.videoHeight + ' rs=' + v.readyState + ' paused=' + v.paused;
+      postEvent('debugVideo', msg);
+    }
+
+    async function importAnamSDK() {
+      var lastErr = null;
+      var idx;
+      for (idx = 0; idx < ANAM_SDK_IMPORT_URLS.length; idx++) {
+        var url = ANAM_SDK_IMPORT_URLS[idx];
+        try {
+          postEvent('debugVideo', 'sdk_import_try: ' + url);
+          var mod = await import(url);
+          postEvent('debugVideo', 'sdk_import_ok: ' + url);
+          return mod;
+        } catch (e) {
+          lastErr = e;
+          postEvent('debugVideo', 'sdk_import_fail: ' + url + ' | ' + serializeError(e, 'import'));
+        }
+      }
+      throw lastErr || new Error('Anam SDK import failed for all URLs');
+    }
+
+    function delayMs(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    }
+
+    /**
+     * Anam SDK: `streamToVideoElement` can resolve before RTCPeerConnection is ready for `talk()`.
+     * Error: "sendTalkCommand: peer connection is null". Wait for `playing` or a cap, then small cushion.
+     */
+    async function waitForTalkablePeer(v, playingTimeoutMs, cushionMs) {
+      if (!v) {
+        await delayMs(playingTimeoutMs + cushionMs);
+        return;
+      }
+      await Promise.race([
+        new Promise(function (resolve) {
+          var finished = false;
+          function finish() {
+            if (finished) return;
+            finished = true;
+            v.removeEventListener('playing', onPlaying);
+            resolve();
+          }
+          function onPlaying() {
+            finish();
+          }
+          v.addEventListener('playing', onPlaying, { once: true });
+          try {
+            if (!v.paused && v.readyState >= 2) {
+              finish();
+            }
+          } catch (ignore) {}
+        }),
+        delayMs(playingTimeoutMs),
+      ]);
+      await delayMs(cushionMs);
+    }
+
+    /**
+     * `streamToVideoElement` + `playing` can still be ahead of the SDK internal PC used by `talk()`.
+     * Wait until the <video> has decoded dimensions (best proxy we have without SDK hooks).
+     */
+    async function waitForDecodedVideoFrame(v, maxMs, pollMs) {
+      var step = Math.max(80, pollMs || 200);
+      var deadline = Date.now() + maxMs;
+      if (!v) {
+        await delayMs(Math.min(maxMs, 4000));
+        return;
+      }
+      while (Date.now() < deadline) {
+        try {
+          if (v.videoWidth > 0 && v.videoHeight > 0) {
+            postEvent('debugVideo', 'first_frame_ok w=' + v.videoWidth + ' h=' + v.videoHeight + ' rs=' + v.readyState);
+            return;
+          }
+        } catch (ignore) {}
+        await delayMs(step);
+      }
+      try {
+        postEvent(
+          'debugVideo',
+          'first_frame_timeout after ' + maxMs + 'ms w=' + v.videoWidth + ' h=' + v.videoHeight + ' rs=' + v.readyState
+        );
+      } catch (e2) {
+        postEvent('debugVideo', 'first_frame_timeout after ' + maxMs + 'ms (metrics failed)');
+      }
+    }
+
+    function isPeerNullTalkError(e) {
+      var m = '';
+      try {
+        if (typeof e === 'string') {
+          m = e;
+        } else if (e && typeof e.message === 'string') {
+          m = e.message;
+        } else {
+          m = String(e || '');
+        }
+      } catch (ignore) {
+        m = '';
+      }
+      if (m.indexOf('peer connection is null') >= 0 || m.indexOf('sendTalkCommand') >= 0) {
+        return true;
+      }
+      try {
+        var full = serializeError(e, 'peer_check');
+        return full.indexOf('peer connection is null') >= 0;
+      } catch (x) {
+        return false;
+      }
+    }
+
+    /** iOS WKWebView: `play()` may "succeed" with `paused === false` but no pixels yet — we still need a tap path. */
+    var anamGestureUnlockHandler = null;
+
+    function detachGestureToUnlockVideo() {
+      if (anamGestureUnlockHandler) {
+        document.body.removeEventListener('touchend', anamGestureUnlockHandler, true);
+        document.body.removeEventListener('click', anamGestureUnlockHandler, true);
+        anamGestureUnlockHandler = null;
+      }
+    }
+
+    function attachGestureToUnlockVideo() {
+      detachGestureToUnlockVideo();
+      anamGestureUnlockHandler = async function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var v = document.getElementById('video');
+        if (v) {
+          try {
+            v.muted = true;
+            await v.play();
+            v.muted = false;
+            postEvent('gesturePlay', null);
+          } catch (e) {
+            postEvent('error', serializeError(e, 'gesture_play'));
+          }
+        }
+        detachGestureToUnlockVideo();
+      };
+      document.body.addEventListener('touchend', anamGestureUnlockHandler, { capture: true, passive: false });
+      document.body.addEventListener('click', anamGestureUnlockHandler, { capture: true });
+      postEvent('tapHint', 'Tap the café avatar strip once if video stays black (iOS WebRTC).');
+      postEvent('debugVideo', 'gesture_unlock_listeners_on (always; not only when paused)');
+    }
+
+    /**
+     * Anam session: import SDK → createClient(sessionToken) → streamToVideoElement('video').
+     * Swift: window.anamTalk → client.talk (after ready).
+     */
+    window.startAnamSession = async function (sessionToken) {
+      postEvent('debugVideo', 'LAYRUNA_ANAM_HTML rev=' + LAYRUNA_ANAM_HTML_REVISION);
+      var tokenLen = typeof sessionToken === 'string' ? sessionToken.length : 0;
+      postEvent('debugVideo', 'startAnamSession: tokenLength=' + tokenLen + ' (no secret printed)');
+      detachGestureToUnlockVideo();
+
+      try {
+        var mod;
+        try {
+          mod = await importAnamSDK();
+        } catch (e) {
+          console.error('[Anam] import failed', e);
+          postEvent('error', serializeError(e, 'step_import_sdk'));
+          return;
+        }
+
+        var createClient = mod.createClient;
+        if (typeof createClient !== 'function') {
+          postEvent('error', 'step_createClient: createClient is not a function; exports=' + Object.keys(mod || {}).join(','));
+          return;
+        }
+
+        var client;
+        try {
+          client = createClient(sessionToken);
+        } catch (e) {
+          console.error('[Anam] createClient threw', e);
+          postEvent('error', serializeError(e, 'step_createClient'));
+          return;
+        }
+        window.__anamClient = client;
+
+        window.anamTalk = async function (text) {
+          if (typeof text !== 'string' || !text.length) return;
+          var maxAttempts = 10;
+          var attempt;
+          for (attempt = 0; attempt < maxAttempts; attempt++) {
+            try {
+              await client.talk(text);
+              if (attempt > 0) {
+                postEvent('debugVideo', 'anam_talk_ok_after_retries attempts=' + (attempt + 1));
+              }
+              return;
+            } catch (e) {
+              if (isPeerNullTalkError(e) && attempt < maxAttempts - 1) {
+                var backoff = 500 + attempt * 550;
+                postEvent('debugVideo', 'anam_talk_retry peer_not_ready attempt=' + attempt + ' backoffMs=' + backoff);
+                await delayMs(backoff);
+                continue;
+              }
+              postEvent('error', serializeError(e, 'step_talk'));
+              return;
+            }
+          }
+        };
+
+        window.anamSendUserMessage = function (text) {
+          if (typeof text !== 'string' || !text.length) return;
+          if (typeof client.sendUserMessage === 'function') {
+            try {
+              client.sendUserMessage(text);
+            } catch (e) {
+              postEvent('error', serializeError(e, 'step_sendUserMessage'));
+            }
+          }
+        };
+
+        window.anamInterrupt = function () {
+          try {
+            if (client && typeof client.interruptPersona === 'function') {
+              client.interruptPersona();
+            }
+          } catch (e) {
+            postEvent('error', serializeError(e, 'step_interrupt'));
+          }
+        };
+
+        window.endSpeech = function () {
+          postEvent('speechEnd', null);
+        };
+
+        window.interrupt = function () {
+          window.anamInterrupt();
+        };
+
+        try {
+          postEvent('debugVideo', 'before_streamToVideoElement (WebRTC can take 30–60s on Simulator)');
+          var STREAM_TIMEOUT_MS = 120000;
+          var streamPromise = client.streamToVideoElement('video');
+          var timeoutPromise = new Promise(function (_, reject) {
+            setTimeout(function () {
+              reject(new Error('streamToVideoElement timed out after ' + (STREAM_TIMEOUT_MS / 1000) + 's — try a physical iPhone; Simulator WebRTC often hangs (see AppleAVD/MDNS logs).'));
+            }, STREAM_TIMEOUT_MS);
+          });
+          await Promise.race([streamPromise, timeoutPromise]);
+          postEvent('debugVideo', 'after_streamToVideoElement OK');
+        } catch (e) {
+          console.error('[Anam] streamToVideoElement failed', e);
+          postEvent('error', serializeError(e, 'step_streamToVideoElement'));
+          return;
+        }
+
+        var v = document.getElementById('video');
+        if (v) {
+          v.muted = false;
+          v.setAttribute('playsinline', '');
+          v.setAttribute('webkit-playsinline', '');
+          v.playsInline = true;
+          v.addEventListener('loadedmetadata', function () {
+            reportVideoDebug('loadedmetadata');
+          });
+          v.addEventListener('playing', function () {
+            reportVideoDebug('playing');
+          });
+          /**
+           * CRITICAL (iOS): Do NOT `await v.play()` here before posting `ready`.
+           * On device, `play()` can stay pending until the native audio session changes.
+           * Swift waits for `ready` → times out → ElevenLabs grabs AVAudioSession → WebKit aborts this `play()`,
+           * and only THEN does JS reach `wait_talkable_peer` / `ready` (too late). Fire-and-forget + tap-gesture path instead.
+           */
+          v.play().catch(function (playErr) {
+            postEvent('error', serializeError(playErr, 'step_video_play'));
+          });
+          attachGestureToUnlockVideo();
+        }
+
+        // `ready` must be late enough that `talk()` sees a real peer (not "peer connection is null").
+        // Run playing-window wait AND decoded-frame poll in parallel; then a fixed cushion.
+        var PLAYING_CAP_MS = 22000;
+        var PLAYING_CUSHION_MS = 2500;
+        var FRAME_WAIT_MS = 45000;
+        var FRAME_POLL_MS = 250;
+        var FINAL_CUSHION_MS = 2500;
+
+        postEvent(
+          'debugVideo',
+          'pre_ready_wait parallel: playing_cap=' +
+            PLAYING_CAP_MS +
+            'ms+cushion=' +
+            PLAYING_CUSHION_MS +
+            'ms | first_frame_max=' +
+            FRAME_WAIT_MS +
+            'ms'
+        );
+        await Promise.all([
+          waitForTalkablePeer(v, PLAYING_CAP_MS, PLAYING_CUSHION_MS),
+          waitForDecodedVideoFrame(v, FRAME_WAIT_MS, FRAME_POLL_MS),
+        ]);
+        postEvent('debugVideo', 'pre_ready_final_cushion_ms=' + FINAL_CUSHION_MS);
+        await delayMs(FINAL_CUSHION_MS);
+        postEvent('debugVideo', 'posting_ready_after_peer_and_frame_window');
+        postEvent('ready', null);
+
+        setTimeout(function () { reportVideoDebug('t500ms'); }, 500);
+        setTimeout(function () { reportVideoDebug('t2500ms'); }, 2500);
+        setTimeout(function () { reportVideoDebug('t8000ms'); }, 8000);
+        setTimeout(function () { reportVideoDebug('t15000ms'); }, 15000);
+        setTimeout(function () { reportVideoDebug('t30000ms'); }, 30000);
+      } catch (e) {
+        console.error('[Anam] startAnamSession outer', e);
+        postEvent('error', serializeError(e, 'step_outer'));
+      }
+    };
+  </script>
+</body>
+</html>

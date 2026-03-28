@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  LayRuna — Anam WebRTC sanity check OUTSIDE WKWebView (Safari on Mac or iPhone).
+
+  1) Get a fresh session token (expires ~1 hour). From Terminal:
+
+     curl -s -X POST 'https://YOUR_PROJECT.functions.supabase.co/anam-session-token' \
+       -H 'Content-Type: application/json' \
+       -H 'apikey: YOUR_SUPABASE_ANON_KEY' \
+       -H "Authorization: Bearer YOUR_SUPABASE_ANON_KEY" \
+       -d '{"tutorId":"friendly","targetLanguage":"es","baseLanguage":"en","userName":"SafariTest","layerCode":"3a","sessionType":"cafe"}'
+
+     Copy the value of "sessionToken" (or "token") from the JSON.
+
+  2) Paste it between the quotes below (line with SESSION_TOKEN =).
+
+  3) Serve this folder over HTTP so ES modules work, e.g. in Terminal:
+       cd docs && python3 -m http.server 8765
+
+  4) Open in Safari:
+       Mac:    http://localhost:8765/ANAM_SAFARI_WEBRTC_TEST.html
+       iPhone: http://YOUR_MAC_LAN_IP:8765/ANAM_SAFARI_WEBRTC_TEST.html
+       (same Wi‑Fi; allow local network if iOS asks)
+
+  If video works here but not in the app → WKWebView / audio session / plist.
+  If video fails here too → network / Anam / token (good evidence for Anam support).
+
+  Do not commit a real token; do not share screenshots containing the token.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anam WebRTC — Safari test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 12px; background: #111; color: #eee; }
+    #log { white-space: pre-wrap; font-size: 12px; background: #222; padding: 8px; border-radius: 8px; max-height: 200px; overflow: auto; }
+    video { width: 100%; max-width: 480px; background: #000; border-radius: 8px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Anam Safari test</h1>
+  <p id="status">Edit SESSION_TOKEN in this file, then serve via <code>python3 -m http.server</code> and open this URL.</p>
+  <div id="log"></div>
+  <video id="video" playsinline autoplay muted></video>
+  <script type="module">
+    const SESSION_TOKEN = "PASTE_SESSION_TOKEN_HERE";
+
+    const logEl = document.getElementById("log");
+    const statusEl = document.getElementById("status");
+    function log(...a) {
+      const line = a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ");
+      logEl.textContent += line + "\n";
+      console.log(line);
+    }
+
+    if (!SESSION_TOKEN || SESSION_TOKEN === "PASTE_SESSION_TOKEN_HERE") {
+      statusEl.textContent = "Set SESSION_TOKEN in the HTML source (see comment at top).";
+      throw new Error("missing token");
+    }
+
+    try {
+      log("importing sdk…");
+      const mod = await import("https://cdn.jsdelivr.net/npm/@anam-ai/js-sdk@4.8.0/+esm");
+      const { createClient } = mod;
+      log("createClient…");
+      const client = createClient(SESSION_TOKEN);
+      log("streamToVideoElement…");
+      await client.streamToVideoElement("video");
+      const v = document.getElementById("video");
+      v.muted = false;
+      await v.play().catch((e) => log("play()", String(e)));
+      log("done streamToVideoElement; video w×h=", v.videoWidth, v.videoHeight, "readyState=", v.readyState);
+      statusEl.textContent = "If you see the avatar above, WebRTC works in this browser. If black: check Console (Safari → Develop) and network.";
+    } catch (e) {
+      log("ERROR", e?.message || e);
+      statusEl.textContent = "Failed — see log below and Web Inspector console.";
+    }
+  </script>
+</body>
+</html>

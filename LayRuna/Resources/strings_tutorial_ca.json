@@ -1,0 +1,59 @@
+{
+  "tutorial.welcome.title": "Benvingut a LayRuna",
+  "tutorial.welcome.subtitle": "Et mostrarem com dominar l'{language} amb el teu company d'aprenentatge amb IA",
+  "tutorial.feature.flashcards": "Targetes",
+  "tutorial.feature.conversation": "Conversa",
+  "tutorial.feature.progress": "Progrés",
+
+  "tutorial.flashcards.step": "TARGETES",
+  "tutorial.flashcards.title": "Aprèn vocabulari amb targetes intel·ligents",
+  "tutorial.flashcards.hint": "Toca la targeta per girar-la",
+  "tutorial.flashcards.instruction": "Veuràs la frase en el teu idioma i hauràs de recordar la traducció en {language}. Toca per comprovar la resposta!",
+  "tutorial.flashcards.speak_hint": "Digues la paraula en veu alta",
+  "tutorial.flashcards.speak_instruction": "Practica la pronunciació dient cada paraula. La nostra IA et donarà feedback instantani!",
+
+  "tutorial.speak.step": "PARLA",
+  "tutorial.speak.title": "Practica la teva pronunciació",
+  "tutorial.speak.hint": "Toca el micròfon per parlar",
+  "tutorial.speak.instruction": "Quan vegis el micròfon, toca'l i digues la paraula. La nostra IA escolta i puntua la teva pronunciació!",
+
+  "tutorial.cafe.step": "CONVERSA",
+  "tutorial.cafe.title": "Practica amb tutors d'IA",
+  "tutorial.cafe.instruction": "Mantingues converses reals amb els nostres tutors d'IA. T'ajudaran a utilitzar el vocabulari nou de forma natural mentre parleu de temes que t'agraden.",
+  "tutorial.cafe.hint": "Coneix els teus tutors personals",
+
+  "tutorial.games.step": "JOCS",
+  "tutorial.games.title": "Aprèn jugant",
+  "tutorial.games.instruction": "Posa't a prova amb jocs divertits que reforcen el que has après. Competeix amb tu mateix i segueix les teves millors puntuacions!",
+  "tutorial.games.hint": "Juga per aprendre més ràpid",
+
+  "tutorial.progress.step": "PROGRÉS",
+  "tutorial.progress.title": "Segueix el teu viatge",
+  "tutorial.progress.instruction": "Mira com creixen les teves habilitats amb un seguiment detallat. Estableix objectius, aconsegueix ratxes i veu fins on has arribat!",
+  "tutorial.progress.hint": "Veu la teva millora",
+
+  "tutorial.ready.title": "Tot a punt!",
+  "tutorial.ready.subtitle": "Comencem el teu viatge amb l'{language}",
+  "tutorial.ready.button": "Comença a aprendre",
+
+  "tutorial.button.continue": "Continuar",
+  "tutorial.button.skip": "Saltar",
+  "tutorial.button.get_started": "Començar",
+  "tutorial.button.next": "Següent",
+  "tutorial.button.back": "Enrere",
+
+  "onboarding.select_base.title": "Quin idioma parles?",
+  "onboarding.select_base.subtitle": "Aquest és l'idioma que utilitzarem per ensenyar-te",
+  "onboarding.select_target.title": "Què vols aprendre?",
+  "onboarding.select_target.subtitle": "Tria l'idioma que vols dominar",
+  "onboarding.tutor.title": "Tria el teu tutor",
+  "onboarding.tutor.subtitle": "Escull una personalitat que s'adapti al teu estil d'aprenentatge",
+
+  "assessment.title": "Prova de nivell ràpida",
+  "assessment.subtitle": "Trobem el nivell adequat per a tu",
+  "assessment.question_count": "Pregunta {current} de {total}",
+  "assessment.loading": "Analitzant les teves respostes...",
+  "assessment.complete.title": "Molt bé!",
+  "assessment.complete.level": "El teu nivell recomanat: {level}",
+  "assessment.complete.start": "Comença a aprendre"
+}
