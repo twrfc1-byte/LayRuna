@@ -3,9 +3,16 @@ import SwiftUI
 struct ProgressDashboardView: View {
     @StateObject private var progressService = ProgressService.shared
     @ObservedObject private var fluencyService = FluencyService.shared
+    @ObservedObject private var tracker = LearningTracker.shared
     @State private var showingHistory = false
+    @State private var showPaywall = false
     @Environment(\.dismiss) private var dismiss
-    
+
+    /// Fluency insights (7-day trend + skill radar) are a Premium feature.
+    private var hasFluencyAccess: Bool {
+        UserSession.shared.canAccess(.fluencyRadarChart)
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -24,9 +31,14 @@ struct ProgressDashboardView: View {
                 // Accuracy section
                 accuracySection
                 
-                // Fluency trend (last 7 days)
-                fluencyTrendSection
-                
+                // Fluency insights (trend + radar) — Premium-gated
+                if hasFluencyAccess {
+                    fluencyTrendSection
+                    radarChartSection
+                } else {
+                    lockedFluencyTeaser
+                }
+
                 // Topic strength heatmap
                 topicStrengthHeatmapSection
                 
@@ -49,6 +61,62 @@ struct ProgressDashboardView: View {
         .sheet(isPresented: $showingHistory) {
             SessionHistoryView()
         }
+        .sheet(isPresented: $showPaywall) {
+            LayRunaPaywallView()
+                .environmentObject(UserSession.shared)
+        }
+    }
+
+    // MARK: - Locked Fluency Teaser (Premium)
+
+    /// Shown to free users in place of the fluency trend + radar so they can see the feature
+    /// exists and upgrade. Tapping "Upgrade" opens the paywall.
+    private var lockedFluencyTeaser: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "chart.line.uptrend.xyaxis.circle")
+                    .foregroundColor(.indigo)
+                    .font(.title2)
+                Text("progress.fluency_trend".localized)
+                    .font(.headline)
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.caption2)
+                    Text("subscription.premium".localized)
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                }
+                .foregroundColor(.indigo)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.indigo.opacity(0.12)))
+            }
+
+            Text("paywall.unlock_subtitle".localized)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+
+            Button {
+                showPaywall = true
+            } label: {
+                Text("subscription.upgrade".localized)
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(Color.indigo)
+                    )
+            }
+            .padding(.top, 4)
+        }
+        .padding()
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(.systemBackground))
+        )
     }
     
     // MARK: - Header Section
@@ -341,6 +409,56 @@ struct ProgressDashboardView: View {
         f.dateFormat = "M/d"
         return f.string(from: date)
     }
+
+    // MARK: - Radar Chart
+
+    private var radarChartSection: some View {
+        let points = radarPoints
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "chart.line.uptrend.xyaxis.circle")
+                    .foregroundColor(.indigo)
+                    .font(.title2)
+                Text("Radar Chart")
+                    .font(.headline)
+                Spacer()
+            }
+            RadarChartView(points: points)
+                .frame(height: 220)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(points) { p in
+                    HStack(spacing: 6) {
+                        Circle().fill(p.color).frame(width: 8, height: 8)
+                        Text("\(p.label): \(Int(p.value * 100))")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                }
+            }
+        }
+        .padding()
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(.systemBackground))
+        )
+    }
+
+    private var radarPoints: [RadarPoint] {
+        let vocabScore = min(1.0, Double(progress?.totalCardsReviewed ?? 0) / 300.0)
+        let accuracyScore = min(1.0, max(0.0, Double(progress?.accuracy ?? 0) / 100.0))
+        let fluencyScore = min(1.0, Double(fluencyService.currentScore) / 100.0)
+        let consistencyScore = min(1.0, Double(progress?.currentStreak ?? 0) / 14.0)
+        let conversationScore = min(1.0, Double(tracker.weeklyCafeSessions) / 7.0)
+        return [
+            RadarPoint(label: "Vocabulary", value: vocabScore, color: .blue),
+            RadarPoint(label: "Accuracy", value: accuracyScore, color: .green),
+            RadarPoint(label: "Fluency", value: fluencyScore, color: .purple),
+            RadarPoint(label: "Consistency", value: consistencyScore, color: .orange),
+            RadarPoint(label: "Conversation", value: conversationScore, color: .indigo)
+        ]
+    }
     
     // MARK: - Topic Strength Heatmap
     
@@ -483,6 +601,83 @@ struct ProgressDashboardView: View {
     }
 }
 
+struct RadarPoint: Identifiable {
+    let id = UUID()
+    let label: String
+    let value: Double // 0...1
+    let color: Color
+}
+
+struct RadarChartView: View {
+    let points: [RadarPoint]
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+            let radius = size * 0.38
+            ZStack {
+                ForEach(1...4, id: \.self) { ring in
+                    radarPolygon(center: center, radius: radius * CGFloat(ring) / 4, values: Array(repeating: 1.0, count: max(points.count, 3)))
+                        .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
+                }
+                radarPolygon(center: center, radius: radius, values: points.map(\.value))
+                    .fill(Color.indigo.opacity(0.22))
+                radarPolygon(center: center, radius: radius, values: points.map(\.value))
+                    .stroke(Color.indigo.opacity(0.8), lineWidth: 2)
+
+                ForEach(Array(points.enumerated()), id: \.offset) { idx, point in
+                    let a = angle(for: idx, total: points.count)
+                    let axisEnd = CGPoint(
+                        x: center.x + cos(a) * radius,
+                        y: center.y + sin(a) * radius
+                    )
+                    Path { p in
+                        p.move(to: center)
+                        p.addLine(to: axisEnd)
+                    }
+                    .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
+
+                    let marker = CGPoint(
+                        x: center.x + cos(a) * radius * CGFloat(point.value),
+                        y: center.y + sin(a) * radius * CGFloat(point.value)
+                    )
+                    Circle()
+                        .fill(point.color)
+                        .frame(width: 8, height: 8)
+                        .position(marker)
+
+                    Text(point.label)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .position(
+                            x: center.x + cos(a) * (radius + 16),
+                            y: center.y + sin(a) * (radius + 16)
+                        )
+                }
+            }
+        }
+    }
+
+    private func angle(for index: Int, total: Int) -> CGFloat {
+        guard total > 0 else { return -.pi / 2 }
+        return (.pi * 2 * CGFloat(index) / CGFloat(total)) - (.pi / 2)
+    }
+
+    private func radarPolygon(center: CGPoint, radius: CGFloat, values: [Double]) -> Path {
+        let safe = values.isEmpty ? [0.0, 0.0, 0.0] : values
+        var path = Path()
+        for i in safe.indices {
+            let a = angle(for: i, total: safe.count)
+            let r = radius * CGFloat(max(0.0, min(1.0, safe[i])))
+            let pt = CGPoint(x: center.x + cos(a) * r, y: center.y + sin(a) * r)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 // MARK: - Stat Card Component
 
 struct StatCard: View {
@@ -594,16 +789,8 @@ struct SessionHistoryView: View {
     }
     
     private func loadSessions() async {
-        // For now, use placeholder data
-        // In production, call ProgressService.getRecentSessions()
         isLoading = false
-        
-        // Placeholder sessions for preview
-        sessions = [
-            StudySession(id: UUID(), deckTitle: "Basic Greetings", cardsReviewed: 10, cardsCorrect: 8, xpEarned: 95, durationSeconds: 300, date: Date()),
-            StudySession(id: UUID(), deckTitle: "Numbers 1-20", cardsReviewed: 15, cardsCorrect: 12, xpEarned: 120, durationSeconds: 480, date: Date().addingTimeInterval(-86400)),
-            StudySession(id: UUID(), deckTitle: "Common Phrases", cardsReviewed: 8, cardsCorrect: 7, xpEarned: 75, durationSeconds: 240, date: Date().addingTimeInterval(-172800)),
-        ]
+        sessions = []
     }
 }
 

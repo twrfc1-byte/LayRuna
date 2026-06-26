@@ -85,30 +85,11 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var onCompleteCallback: (() -> Void)?
     private var playbackContinuation: CheckedContinuation<Bool, Never>?
 
-    // MARK: - Anam audio passthrough (Sofia / café only; gated by configureAnamAudioPassthrough)
-    private let anamStateLock = NSLock()
-    private var isAnamAudioPassthroughEnabled = false
-    private var playbackPersonalityId: String?
-    private var anamPassthroughStreamTask: Task<Void, Never>?
-    private var anamPassthroughActiveForPlayback = false
-
-    /// When Sofia uses Anam in WKWebView, add `.mixWithOthers` so activating the session for ElevenLabs (fallback) doesn't abort WebKit `video.play()` / WebRTC.
-    private var cafeAnamWebViewActive = false
-    
     /// While true, `audioPlayerDidFinishPlaying` skips `resetAudioSessionAfterPlayback()` so back-to-back lesson clips don't deactivate/reconfigure the session (avoids gaps/stutter).
     private var lessonPlaybackSkipsSessionReset = false
 
-    /// Call from Practice Café when Anam `WKWebView` is shown (Sofia / friendly).
-    func setCafeAnamWebViewActive(_ active: Bool) {
-        cafeAnamWebViewActive = active
-    }
-
     private func playAndRecordSessionOptions() -> AVAudioSession.CategoryOptions {
-        var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP]
-        if cafeAnamWebViewActive {
-            options.insert(.mixWithOthers)
-        }
-        return options
+        [.defaultToSpeaker, .allowBluetoothA2DP]
     }
     
     // 🔧 FIX: Improved retry configuration
@@ -275,7 +256,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
                 options: playAndRecordSessionOptions()
             )
             try session.setActive(true)
-            print("🔊 Audio session configured with Bluetooth support\(cafeAnamWebViewActive ? " (+ mixWithOthers for Anam WebView)" : "")")
+            print("🔊 Audio session configured with Bluetooth support")
         } catch {
             print("❌ Failed to configure audio session: \(error)")
             lastError = "Audio configuration failed: \(error.localizedDescription)"
@@ -338,7 +319,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
             return
         }
         
-        await speakWithVoice(text, voiceId: voiceId, language: language, personalityId: nil)
+        await speakWithVoice(text, voiceId: voiceId, language: language)
     }
     
     /// Speak text with a specific personality voice
@@ -351,7 +332,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
             return
         }
         
-        await speakWithVoice(text, voiceId: voiceId, language: language, personalityId: personalityId)
+        await speakWithVoice(text, voiceId: voiceId, language: language)
     }
     
     /// Speak feedback in English
@@ -359,24 +340,8 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         await speak(text, language: "en")
     }
 
-    /// Enables forwarding of ElevenLabs PCM output to the Anam WKWebView (café + Sofia only).
-    func configureAnamAudioPassthrough(enabled: Bool) {
-        anamStateLock.lock()
-        isAnamAudioPassthroughEnabled = enabled
-        anamStateLock.unlock()
-    }
-    
-    private func speakWithVoice(_ text: String, voiceId: String, language: String, personalityId: String? = nil) async {
+    private func speakWithVoice(_ text: String, voiceId: String, language: String) async {
         guard !text.isEmpty else { return }
-        
-        anamStateLock.lock()
-        self.playbackPersonalityId = personalityId
-        anamStateLock.unlock()
-        defer {
-            anamStateLock.lock()
-            self.playbackPersonalityId = nil
-            anamStateLock.unlock()
-        }
         
         print("🔊 ElevenLabs speak request:")
         print("   Text: \(text.prefix(50))...")
@@ -720,64 +685,6 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     
     // MARK: - Audio Playback
     
-    private func scheduleAnamPassthroughIfNeeded(audioData: Data) {
-        anamStateLock.lock()
-        let passthrough = isAnamAudioPassthroughEnabled
-        let pid = playbackPersonalityId
-        anamStateLock.unlock()
-        guard passthrough && pid == "friendly" else { return }
-        
-        anamStateLock.lock()
-        anamPassthroughActiveForPlayback = true
-        anamStateLock.unlock()
-        
-        anamPassthroughStreamTask?.cancel()
-        anamPassthroughStreamTask = Task(priority: .userInitiated) { [weak self] in
-            guard let self else { return }
-            let pcm: Data
-            do {
-                pcm = try await Task.detached {
-                    try AnamAudioPCMEncoder.pcmS16le16kMono(fromMPEGData: audioData)
-                }.value
-            } catch {
-                self.anamStateLock.lock()
-                self.anamPassthroughActiveForPlayback = false
-                self.anamStateLock.unlock()
-                return
-            }
-            var offset = 0
-            let chunkSize = 3200
-            while offset < pcm.count {
-                if Task.isCancelled { break }
-                let end = min(offset + chunkSize, pcm.count)
-                let chunk = pcm.subdata(in: offset..<end)
-                let b64 = chunk.base64EncodedString()
-                await AnamPassthroughBridge.shared.sendAudioChunkBase64(b64)
-                offset = end
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
-    }
-    
-    private func cancelAnamPassthroughStream() {
-        anamPassthroughStreamTask?.cancel()
-        anamPassthroughStreamTask = nil
-    }
-    
-    /// - Parameter interrupted: `true` when playback is stopped early (maps to Anam `interrupt`); `false` when playback finished (`endSpeech`).
-    private func notifyAnamPassthroughPlaybackEnded(interrupted: Bool) {
-        anamStateLock.lock()
-        let wasActive = anamPassthroughActiveForPlayback
-        anamPassthroughActiveForPlayback = false
-        anamStateLock.unlock()
-        guard wasActive else { return }
-        if interrupted {
-            Task { await AnamPassthroughBridge.shared.interrupt() }
-        } else {
-            Task { await AnamPassthroughBridge.shared.endSpeech() }
-        }
-    }
-    
     private func playAudioData(_ data: Data) async -> Bool {
         await MainActor.run {
             if let existingContinuation = self.playbackContinuation {
@@ -818,14 +725,12 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
                     
                     if self.audioPlayer?.play() == true {
                         self.playbackContinuation = continuation
-                        self.scheduleAnamPassthroughIfNeeded(audioData: audioData)
                     } else {
                         // One retry after forcing session active (common when switching from record to play)
                         do {
                             try AVAudioSession.sharedInstance().setActive(true)
                             if self.audioPlayer?.play() == true {
                                 self.playbackContinuation = continuation
-                                self.scheduleAnamPassthroughIfNeeded(audioData: audioData)
                                 return
                             }
                         } catch { }
@@ -845,8 +750,6 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.cancelAnamPassthroughStream()
-            self.notifyAnamPassthroughPlaybackEnded(interrupted: false)
             self.isSpeaking = false
             
             if let continuation = self.playbackContinuation {
@@ -866,8 +769,6 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             print("❌ Audio decode error: \(error?.localizedDescription ?? "unknown")")
-            self.cancelAnamPassthroughStream()
-            self.notifyAnamPassthroughPlaybackEnded(interrupted: false)
             self.isSpeaking = false
             self.lastError = error?.localizedDescription
             
@@ -906,9 +807,6 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     // MARK: - Control Methods
     
     func stop() {
-        cancelAnamPassthroughStream()
-        notifyAnamPassthroughPlaybackEnded(interrupted: true)
-        
         if let continuation = playbackContinuation {
             playbackContinuation = nil
             continuation.resume(returning: false)

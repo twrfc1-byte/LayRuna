@@ -141,7 +141,7 @@ enum TutorLessonPlanService {
         }
         
         let plan: TutorLessonPlan
-        if LayRunaConfig.openAIKey.isEmpty {
+        if LayRunaConfig.openAIKey.isEmpty || LayRunaConfig.isOfflineModeEnabled {
             plan = fallbackClassroomPlan(layer: layer, base: base, target: target, preLayer: false)
         } else {
             do {
@@ -174,7 +174,7 @@ enum TutorLessonPlanService {
         }
         
         let plan: TutorLessonPlan
-        if LayRunaConfig.openAIKey.isEmpty {
+        if LayRunaConfig.openAIKey.isEmpty || LayRunaConfig.isOfflineModeEnabled {
             plan = fallbackClassroomPlan(layer: prev, base: base, target: target, preLayer: true)
         } else {
             do {

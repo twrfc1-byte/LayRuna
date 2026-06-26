@@ -6,6 +6,7 @@
 import Foundation
 
 enum LayRunaConfig {
+    private static let offlineModeEnabledKey = "LayRuna_offline_mode_enabled"
 
     private static func isPlaceholder(_ value: String) -> Bool {
         value.isEmpty || value.hasPrefix("YOUR_")
@@ -54,20 +55,6 @@ enum LayRunaConfig {
         return v
     }
 
-    // MARK: - Anam (optional / legacy — Practice Café uses SceneKit tutors only; edge function may remain for experiments)
-    /// **Required for video:** the avatar UUID from [Anam](https://anam.ai) → your project → **Avatars** (must exist for your `ANAM_API_KEY`).
-    /// Sample IDs from docs/other accounts will 500 with: `Avatar with id … does not exist`.
-    /// Leave **empty** to rely on Supabase secret `ANAM_AVATAR_ID` only (see `ANAM_SOFIA_SETUP.md`).
-    /// Must be an `id` from GET /v1/avatars for your Anam key (not a random doc UUID). Default: Sophie (stock).
-    static let sofiaAnamAvatarId = "6dbc1e47-7768-403e-878a-94d7fcc3677b"
-    static let anamAPIKey = "YOUR_KEY"
-
-    /// Café (Sofia + Anam WebView): **`false`** = use Anam **`talk()`** when the JS session is ready (voice + behavior from your Anam session / persona). ElevenLabs is only a fallback if the stream isn’t ready or failed. **`true`** = always ElevenLabs on the device speaker (workaround if Anam audio is silent on iOS).
-    static let cafeForceElevenLabsSpeechOnly = false
-
-    /// Max seconds to wait for Anam `streamToVideoElement` + `ready` before falling back to ElevenLabs for that line. HTML waits up to ~50s for first video frame + peer cushion; keep this comfortably above that.
-    static let anamSessionReadyTimeoutSeconds: TimeInterval = 90
-
     // MARK: - Supabase Edge Functions
     static var supabaseFunctionsURL: URL {
         let base = supabaseURL.absoluteString
@@ -98,5 +85,27 @@ enum LayRunaConfig {
         #else
         return false
         #endif
+    }
+
+    // MARK: - StoreKit
+    static let storeKitProductToTier: [String: String] = [
+        "com.necole.LayRuna.pro.monthly": "pro",
+        "com.necole.LayRuna.pro.yearly": "pro",
+        "com.necole.LayRuna.premium.monthly": "premium",
+        "com.necole.LayRuna.premium.yearly": "premium"
+    ]
+
+    static var storeKitProductIDs: [String] {
+        Array(storeKitProductToTier.keys)
+    }
+
+    // MARK: - Offline mode
+    /// User-forced offline mode toggle (separate from transient network status).
+    static var isOfflineModeEnabled: Bool {
+        UserDefaults.standard.bool(forKey: offlineModeEnabledKey)
+    }
+
+    static func setOfflineModeEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: offlineModeEnabledKey)
     }
 }

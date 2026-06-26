@@ -47,7 +47,8 @@ private struct LayerStudyPreLayerLessonSheet: View {
                     userInfo: ["layerCode": entryLayer.code]
                 )
             },
-            onPracticeCafe: nil
+            onPracticeCafe: nil,
+            skipButtonTitle: "common.skip".localized
         )
     }
 }

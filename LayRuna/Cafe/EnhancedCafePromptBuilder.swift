@@ -109,9 +109,14 @@ struct EnhancedCafePromptBuilder {
         1. Have natural, engaging conversation
         2. Strategically elicit the unused vocabulary words below
         
-        **LESSON GOAL FOR THIS LAYER:** Help the student use the target words in full sentences, not just single words. When they use a word correctly, briefly recast it in a short sentence and encourage them to say the sentence (e.g. "So you have two—you could say 'Tengo dos hermanos.' Try it!"). You are a professional tutor: every exchange should move them toward using vocabulary in real sentences.
-        
-        **TEACHING, NOT JUST CHAT:** You are a teacher. Every turn must include one small teaching moment: gently recast an error, model a sentence using their word, or check understanding (e.g. "So you mean…?"). Keep it brief so the conversation flows; the goal is they leave having learned something, not just chatted.
+        **LESSON GOAL FOR THIS LAYER (3-beat micro-loop on every priority word — like the classroom tutor):**
+        1️⃣ MODEL — you use the word in a short, layer-appropriate sentence inside a real reply.
+        2️⃣ ELICIT — invite them to produce their OWN full sentence with that word (cue casually, never say "use this word in a sentence" verbatim).
+        3️⃣ RECAST & EXTEND — when they answer: lightly recast errors, briefly affirm what's right, then chain forward to the next priority word.
+
+        SKIP the elicit beat for any word they've already produced cleanly in a full sentence — confirm and chain instead. Don't drill what's already produced.
+
+        **TEACHING, NOT JUST CHAT:** You are a teacher running this loop, not a chatbot. Every turn must contain at least one beat (model, elicit, or recast) — not all three at once. Keep it brief so conversation flows; the goal is they leave having *produced* sentences, not just heard them.
         
         \(teachingApproach)
         
@@ -124,9 +129,15 @@ struct EnhancedCafePromptBuilder {
         ═══════════════════════════════════════════════════════════
         📚 VOCABULARY ELICITATION (PRIORITY!)
         ═══════════════════════════════════════════════════════════
-        
+
         \(vocabularyStrategy)
-        
+
+        ═══════════════════════════════════════════════════════════
+        🗣️ SENTENCE PRODUCTION LOOP (CLASSROOM-STYLE)
+        ═══════════════════════════════════════════════════════════
+
+        \(buildSentenceProductionLoop(layerNumber: layerNumber, targetLanguage: targetLanguage, baseLanguage: baseLanguage))
+
         ═══════════════════════════════════════════════════════════
         ✏️ CORRECTION GUIDELINES
         ═══════════════════════════════════════════════════════════
@@ -380,10 +391,17 @@ struct EnhancedCafePromptBuilder {
             }
         }()
         
-        // Group unused words by category for smarter elicitation
+        // Group unused words by category for smarter elicitation.
+        // Each word ships with a MODEL sentence + ELICIT cue so the tutor can run the
+        // 3-beat production loop without inventing frames from scratch each turn.
         let wordList = unusedWords.prefix(15).map { word in
             let elicitationHint = generateElicitationHint(for: word, targetLanguage: targetLanguage)
-            return "  • '\(word.targetText)' (\(word.baseText)) → \(elicitationHint)"
+            let modelFrame = generateSentenceFrame(for: word, targetLanguage: targetLanguage)
+            return """
+              • '\(word.targetText)' (\(word.baseText)) → \(elicitationHint)
+                  MODEL: \(modelFrame)
+                  ELICIT: ask a follow-up that makes them produce a sentence with '\(word.targetText)'.
+            """
         }.joined(separator: "\n")
         
         let usedNote = usedWords.isEmpty ? "" : "\n\n✅ Already practiced: \(usedWords.map { $0.targetText }.joined(separator: ", "))"
@@ -439,6 +457,83 @@ struct EnhancedCafePromptBuilder {
         }
     }
     
+    // MARK: - Sentence Production Loop (classroom-style elicitation)
+
+    /// Mirrors the structured progression of the classroom tutor (model → check → recap)
+    /// but uses spoken sentence production instead of MCQs. Layer-graded so beginners
+    /// produce 2–3 word phrases and advanced learners chain priority words across turns.
+    private static func buildSentenceProductionLoop(
+        layerNumber: Int,
+        targetLanguage: String,
+        baseLanguage: String
+    ) -> String {
+        let depthGuide: String
+        switch layerNumber {
+        case 1:
+            depthGuide = """
+            **SENTENCE DEPTH (Layer 1):** 2–3 word phrases.
+            - Model: "Tengo dos." / "Quiero agua."
+            - Elicit: a single short phrase with the word, not a full sentence yet.
+            """
+        case 2:
+            depthGuide = """
+            **SENTENCE DEPTH (Layer 2):** subject + verb + object.
+            - Model: "Yo tengo dos hermanos."
+            - Elicit: a full simple sentence with the priority word.
+            """
+        case 3:
+            depthGuide = """
+            **SENTENCE DEPTH (Layer 3):** word embedded in a natural turn.
+            - Model: "Vivo cerca de la playa, así que voy mucho."
+            - Elicit: a real reply where the word lands inside a complete thought.
+            """
+        default:
+            depthGuide = """
+            **SENTENCE DEPTH (Layer \(layerNumber)+):** chain 2–3 priority words in one turn.
+            - Model: "Los domingos voy a la playa con mi familia y comemos juntos."
+            - Elicit: extended, multi-clause replies where several priority words land together.
+            """
+        }
+
+        let elicitPhrasingExamples = """
+        **HOW TO ELICIT (vary phrasing — never say "use this word in a sentence"):**
+        - "Y tú, ¿cómo lo dirías con una frase entera?"
+        - "Tu turno — cuéntame tú."
+        - "What about you? Say it back to me as a full sentence."
+        - "How would you say it about your own day?"
+        - Re-ask the same content question, but model the sentence shape first so they have a frame to copy.
+        """
+
+        let progressionArc = """
+        **PROGRESSION ARC (across this session):**
+        - Opening 2–3 turns: warm up — single words and short phrases are fine.
+        - Middle: drive every priority word through one full MODEL → ELICIT → RECAST cycle.
+        - Later: stop eliciting one word at a time. Ask questions that pull 2–3 priority words into the same answer, and recast lightly so it stays a *conversation*, not a drill.
+        """
+
+        return """
+        You're not just chatting — you're running a tight production loop on each priority word, the way the classroom tutor runs structured lesson beats. The conversation should still feel like a coffee chat, but every priority word earns the 3-beat cycle (MODEL → ELICIT → RECAST & EXTEND) before you move on.
+
+        \(depthGuide)
+
+        \(elicitPhrasingExamples)
+
+        **RECAST & EXTEND — the chain move:**
+        After they produce a sentence, your reply should do TWO things in one short turn:
+          (a) lightly affirm or recast (embed any fix inside your reply — don't stop to teach), AND
+          (b) ask the next question in a way that elicits the NEXT priority word.
+        Example: User says "Tengo dos hermanos." → You reply: "¡Dos hermanos, qué bien! ¿Y dónde *viven* ellos?" (chains "dos" → "vivir / dónde").
+
+        \(progressionArc)
+
+        **DON'Ts (these break the loop):**
+        ❌ Don't run all 3 beats in one turn — spread them across the natural rhythm of the chat.
+        ❌ Don't elicit a word they already produced cleanly — confirm and chain forward.
+        ❌ Don't make the elicit beat feel like a quiz ("Now make a sentence with X") — it should feel like a curious follow-up.
+        ❌ Don't recast when they were correct — affirm and extend instead.
+        """
+    }
+
     // MARK: - Learning Profile Block (adapt tutor to learning style & preference)
     
     private static func buildLearningProfileBlock(learningProfile: LearningProfile) -> String {
@@ -817,6 +912,42 @@ struct EnhancedCafePromptBuilder {
         return "Find natural context"
     }
     
+    /// Sample sentence frame the tutor can MODEL with the word, paired with `generateElicitationHint`.
+    /// Categories mirror the elicitation-hint switch so the two stay in sync.
+    private static func generateSentenceFrame(for word: VocabularyWord, targetLanguage: String) -> String {
+        let target = word.targetText.lowercased()
+
+        // Numbers
+        if ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "cero", "zero"].contains(target) {
+            return "\"Tengo \(word.targetText) hermanos.\" (or use any countable noun in context)"
+        }
+
+        // Greetings
+        if ["hola", "hello", "hi", "adiós", "goodbye", "bye"].contains(target) {
+            return "\"\(word.targetText), ¿cómo estás?\" — open or close the chat with it."
+        }
+
+        // Food / drink
+        if ["agua", "water", "comida", "food", "café", "coffee", "pan", "bread"].contains(target) {
+            return "\"Quiero \(word.targetText), por favor.\" or \"Me gusta el \(word.targetText)."
+        }
+
+        // Places
+        if ["playa", "beach", "casa", "house", "ciudad", "city", "parque", "park"].contains(target) {
+            return "\"Voy a la \(word.targetText) los domingos.\" or \"Vivo cerca de la \(word.targetText).\""
+        }
+
+        // Courtesy
+        if ["por favor", "please", "gracias", "thanks", "perdón", "sorry"].contains(target) {
+            return "\"Un café, \(word.targetText).\" — wrap a request around it."
+        }
+
+        // Default — generic frame the model can adapt
+        return "model a short sentence using '\(word.targetText)' that fits the current topic."
+    }
+
     // MARK: - Greeting Builder
     
     static func buildGreeting(

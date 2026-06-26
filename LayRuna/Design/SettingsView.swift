@@ -30,6 +30,7 @@ struct SettingsView: View {
     @State private var isDeletingAccount = false
     @State private var deleteAccountError: String?
     @State private var showTutorMemoryView = false
+    @State private var showMembershipPaywall = false
     
     // Language settings states
     @State private var showLanguageSettings = false
@@ -45,6 +46,7 @@ struct SettingsView: View {
     // Voice settings
     @AppStorage("useElevenLabs") private var useElevenLabs = true
     @AppStorage("speechRate") private var speechRate = 0.5
+    @AppStorage("LayRuna_offline_mode_enabled") private var offlineModeEnabled = false
     
     // Notification settings
     @AppStorage("dailyReminders") private var dailyReminders = true
@@ -61,9 +63,15 @@ struct SettingsView: View {
                     
                     // Study preferences (NEW)
                     studyPreferencesSection
+
+                    // Offline mode (Pro)
+                    offlineModeSection
                     
                     // Voice settings
                     voiceSection
+
+                    // Membership
+                    membershipSection
                     
                     // Notifications
                     notificationsSection
@@ -116,6 +124,10 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showTutorMemoryView) {
                 TutorMemoryViewerView()
+            }
+            .sheet(isPresented: $showMembershipPaywall) {
+                LayRunaPaywallView()
+                    .environmentObject(userSession)
             }
             // 🔧 FIX: Change Password sheet MUST be at NavigationStack level, not on Section.
             // Attaching .sheet to a Section inside a List is unreliable — the Section gets
@@ -508,6 +520,44 @@ struct SettingsView: View {
             Text("settings.flip_explanation".localized.replacingOccurrences(of: "{target}", with: userSession.targetLanguageName).replacingOccurrences(of: "{base}", with: userSession.baseLanguageName))
         }
     }
+
+    // MARK: - Offline Mode Section
+
+    private var offlineModeSection: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { offlineModeEnabled },
+                set: { requested in
+                    if requested && !userSession.canAccess(.offlineMode) {
+                        userSession.subscriptionManager.showPaywall = true
+                        return
+                    }
+                    offlineModeEnabled = requested
+                    LayRunaConfig.setOfflineModeEnabled(requested)
+                }
+            )) {
+                HStack {
+                    Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                        .foregroundStyle(LayRunaDesignSystem.heroGradient)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("settings.offline_mode".localized)
+                        Text(
+                            offlineModeEnabled
+                            ? "settings.offline_mode_on_desc".localized
+                            : "settings.offline_mode_off_desc".localized
+                        )
+                        .font(LayRunaDesignSystem.captionFont(12))
+                        .foregroundColor(.secondary)
+                    }
+                }
+            }
+            .tint(LayRunaDesignSystem.primaryIndigo)
+        } header: {
+            Text("settings.offline_mode_header".localized)
+        } footer: {
+            Text("settings.offline_mode_footer".localized)
+        }
+    }
     
     // MARK: - Voice Section
     
@@ -545,6 +595,86 @@ struct SettingsView: View {
             Text("settings.voice".localized)
         } footer: {
             EmptyView()
+        }
+    }
+
+    // MARK: - Membership Section
+
+    private var membershipSection: some View {
+        Section {
+            HStack {
+                Image(systemName: "crown.fill")
+                    .foregroundColor(.yellow)
+                Text("Membership")
+                Spacer()
+                Text(userSession.subscriptionManager.subscriptionTier.displayName)
+                    .foregroundColor(.secondary)
+            }
+
+            HStack {
+                Image(systemName: "rectangle.stack.fill")
+                    .foregroundStyle(LayRunaDesignSystem.heroGradient)
+                Text("Daily deck limit")
+                Spacer()
+                let limit = userSession.subscriptionManager.subscriptionTier.dailyDeckLimit
+                Text(limit == .max ? "Unlimited" : "\(limit)")
+                    .foregroundColor(.secondary)
+            }
+
+            HStack {
+                Image(systemName: "chart.bar.fill")
+                    .foregroundStyle(LayRunaDesignSystem.heroGradient)
+                Text("Decks used today")
+                Spacer()
+                Text("\(userSession.subscriptionManager.dailyDecksUsed)")
+                    .foregroundColor(.secondary)
+            }
+
+            HStack {
+                Image(systemName: "gamecontroller.fill")
+                    .foregroundStyle(LayRunaDesignSystem.heroGradient)
+                Text("Games per day limit")
+                Spacer()
+                Text(userSession.subscriptionManager.dailyGamesLimit.map(String.init) ?? "Unlimited")
+                    .foregroundColor(.secondary)
+            }
+
+            HStack {
+                Image(systemName: "cup.and.saucer.fill")
+                    .foregroundStyle(LayRunaDesignSystem.heroGradient)
+                Text("AI Cafe minutes per day")
+                Spacer()
+                Text(userSession.subscriptionManager.dailyCafeMinutesLimit.map { "\($0)m" } ?? "Unlimited")
+                    .foregroundColor(.secondary)
+            }
+
+            Button {
+                showMembershipPaywall = true
+            } label: {
+                HStack {
+                    Image(systemName: "sparkles")
+                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
+                    Text("Manage or upgrade")
+                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
+                }
+            }
+
+            Button {
+                Task {
+                    _ = try? await userSession.subscriptionManager.restorePurchases()
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
+                    Text("Restore purchases")
+                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
+                }
+            }
+        } header: {
+            Text("Membership")
+        } footer: {
+            Text("StoreKit 2 subscriptions are used for entitlement checks. Your tier controls limits and premium features.")
         }
     }
     
@@ -625,16 +755,8 @@ struct SettingsView: View {
                 }
             }
             
-            Button {
-                // Export data (placeholder)
-            } label: {
-                HStack {
-                    Image(systemName: "square.and.arrow.up")
-                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
-                    Text("settings.export_my_data".localized)
-                        .foregroundColor(LayRunaDesignSystem.primaryIndigo)
-                }
-            }
+            // TODO: Implement data export — post-launch v1.1
+            // Button hidden until export functionality is built
         } header: {
             Text("settings.data_privacy".localized)
         } footer: {

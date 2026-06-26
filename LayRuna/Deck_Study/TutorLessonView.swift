@@ -19,7 +19,10 @@ struct TutorLessonView: View {
     /// Primary path after lesson: open Decks / flashcards for this layer.
     let onPracticeVocabulary: (() -> Void)?
     let onPracticeCafe: (() -> Void)?
-    
+    /// When set, shows a clearly-labeled skip pill in the top bar (e.g. the auto-presented
+    /// pre-layer recap, which the user may want to bypass and go straight to flashcards).
+    let skipButtonTitle: String?
+
     @State private var avatarMood: TutorAvatarMood = .listening
     @State private var audioLevel: CGFloat = 0
     @State private var audioTimer: Timer?
@@ -30,12 +33,14 @@ struct TutorLessonView: View {
         viewModel: TutorLessonViewModel,
         onContinue: @escaping () -> Void,
         onPracticeVocabulary: (() -> Void)? = nil,
-        onPracticeCafe: (() -> Void)? = nil
+        onPracticeCafe: (() -> Void)? = nil,
+        skipButtonTitle: String? = nil
     ) {
         self.viewModel = viewModel
         self.onContinue = onContinue
         self.onPracticeVocabulary = onPracticeVocabulary
         self.onPracticeCafe = onPracticeCafe
+        self.skipButtonTitle = skipButtonTitle
     }
     
     private var isSpeaking: Bool {
@@ -605,7 +610,23 @@ struct TutorLessonView: View {
                 }
                 .accessibilityLabel("tutor.lesson.dismiss".localized)
                 Spacer(minLength: 0)
-                Color.clear.frame(width: 44, height: 44)
+                if let skipTitle = skipButtonTitle {
+                    Button {
+                        viewModel.stopPlayback()
+                        onContinue()
+                    } label: {
+                        Text(skipTitle)
+                            .font(LayRunaTheme.Typography.headline(15))
+                            .fontWeight(.semibold)
+                            .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                            .padding(.horizontal, LayRunaTheme.Spacing.md)
+                            .frame(height: 44)
+                            .background(Capsule().fill(LayRunaTheme.Purple.surface))
+                    }
+                    .accessibilityLabel(skipTitle)
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
             }
             Text("tutor.lesson.title".localized)
                 .font(LayRunaTheme.Typography.headline(16))

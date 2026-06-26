@@ -570,6 +570,17 @@ final class ProgressService: ObservableObject {
                         UserDefaults.standard.set(true, forKey: "cafe_completed_\(layer.layerCode.lowercased())")
                         print("☁️ Restored café completion for \(layer.layerCode)")
                     }
+
+                    // RECOVERY: classroom `lesson_completed_<code>` is local-only and was historically
+                    // never synced to cloud, so a reinstall/restore wipes it and re-locks the user even
+                    // though they finished the layer. Cloud still proves completion (≥90% + café done),
+                    // so infer and backfill the lesson-completed flag here. This unlocks users who lost
+                    // it, and is idempotent/monotonic (only ever sets true, never clears).
+                    if (layer.progress ?? 0) >= 0.9 && layer.cafeCompleted == true
+                        && !LocalProgressStore.lessonCompleted(layer.layerCode) {
+                        LocalProgressStore.setLessonCompleted(layer.layerCode, true)
+                        print("☁️ Inferred lesson completion for \(layer.layerCode) (≥90% + café done)")
+                    }
                 }
                 
                 if !layerRows.isEmpty {

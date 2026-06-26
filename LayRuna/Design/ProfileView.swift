@@ -14,6 +14,8 @@ struct ProfileView: View {
     @State private var showPersonalityPicker = false
     @State private var showSettings = false
     @State private var showRetakePlacement = false
+    @State private var showWeeklyReport = false
+    @State private var showProgressDashboard = false
     
     // Avatar customization state (persisted via AppStorage)
     @AppStorage("hasCompletedPlacement") private var hasCompletedPlacement = true
@@ -60,6 +62,15 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showWeeklyReport) {
+            WeeklyProgressReportView()
+                .environmentObject(userSession)
+        }
+        .sheet(isPresented: $showProgressDashboard) {
+            NavigationStack {
+                ProgressDashboardView()
+            }
         }
         .fullScreenCover(isPresented: $showRetakePlacement) {
             RetakePlacementView {
@@ -273,6 +284,22 @@ struct ProfileView: View {
             
             VStack(spacing: LayRunaTheme.Spacing.sm) {
                 ProfileActionRow(
+                    icon: "doc.text.magnifyingglass",
+                    title: "profile.weekly_ai_report".localized,
+                    subtitle: "profile.weekly_ai_report_subtitle".localized,
+                    color: .purple,
+                    action: openWeeklyReport
+                )
+
+                ProfileActionRow(
+                    icon: "chart.xyaxis.line",
+                    title: "profile.progress_analytics".localized,
+                    subtitle: "profile.progress_analytics_subtitle".localized,
+                    color: .indigo,
+                    action: openProgressAnalytics
+                )
+
+                ProfileActionRow(
                     icon: "arrow.counterclockwise",
                     title: "profile.retake_placement".localized,
                     subtitle: "profile.adjust_level".localized,
@@ -411,6 +438,21 @@ struct ProfileView: View {
     }
     
     // MARK: - Actions
+
+    private func openWeeklyReport() {
+        guard userSession.canAccess(.weeklyAIReports) else {
+            userSession.subscriptionManager.showPaywall = true
+            return
+        }
+        showWeeklyReport = true
+    }
+
+    private func openProgressAnalytics() {
+        // Free users can open the dashboard to see their basic stats; the premium fluency
+        // insights (trend + radar) are shown as a locked teaser inside the dashboard with an
+        // upgrade prompt, so they know the feature exists.
+        showProgressDashboard = true
+    }
     
     private func shareProgress() {
         let progress = progressService.cachedProgress
@@ -637,7 +679,260 @@ struct RetakePlacementView: View {
     }
 }
 
+// MARK: - Weekly AI Progress Report
+
+private struct WeeklyProgressReport: Decodable {
+    let summary: String
+    let highlights: [String]
+    let focus: [String]
+}
+
+private enum WeeklyProgressReportGenerator {
+    static func buildFallback(tracker: LearningTracker, fluency: FluencyService) -> WeeklyProgressReport {
+        let summary = """
+        This week you studied \(tracker.weeklyWordsStudied) words across \(tracker.weeklyLessonsCompleted) lessons, \
+        completed \(tracker.weeklyGamesPlayed) games, and practiced in café \(tracker.weeklyCafeSessions) times. \
+        Your current fluency score is \(fluency.currentScore)/100 (\(fluency.currentLevel.displayName)).
+        """
+        let highlights = [
+            "Words studied: \(tracker.weeklyWordsStudied)",
+            "Lessons completed: \(tracker.weeklyLessonsCompleted)",
+            "Café sessions: \(tracker.weeklyCafeSessions)"
+        ]
+        let focus = [
+            "Schedule 2 additional café sessions this week for speaking confidence.",
+            "Review weaker topic clusters from your radar chart before new layers.",
+            "Aim for one extra short session on low-energy days to preserve streak consistency."
+        ]
+        return WeeklyProgressReport(summary: summary, highlights: highlights, focus: focus)
+    }
+
+    static func generate() async -> WeeklyProgressReport {
+        let tracker = LearningTracker.shared
+        let fluency = FluencyService.shared
+        let fallback = buildFallback(tracker: tracker, fluency: fluency)
+        guard !LayRunaConfig.isOfflineModeEnabled else { return fallback }
+
+        let prompt = """
+        Create a concise weekly language-learning report in JSON.
+        Return only JSON with keys: summary (string), highlights (array of exactly 3 strings), focus (array of exactly 3 strings).
+        Keep practical tone, no markdown, no emojis.
+
+        Data:
+        - Weekly words studied: \(tracker.weeklyWordsStudied)
+        - Weekly lessons completed: \(tracker.weeklyLessonsCompleted)
+        - Weekly games played: \(tracker.weeklyGamesPlayed)
+        - Weekly cafe sessions: \(tracker.weeklyCafeSessions)
+        - Current streak days: \(tracker.currentStreak)
+        - Fluency score: \(fluency.currentScore)
+        - Fluency level: \(fluency.currentLevel.displayName)
+        """
+
+        do {
+            let content = try await LayRunaAIService.shared.chat(
+                systemPrompt: "You are a language learning coach. Return valid JSON only.",
+                turns: [.init(role: "user", content: prompt)],
+                maxTokens: 300,
+                temperature: 0.5
+            )
+            guard let data = content.data(using: .utf8),
+                  let parsed = try? JSONDecoder().decode(WeeklyProgressReport.self, from: data) else {
+                return fallback
+            }
+            return parsed
+        } catch {
+            return fallback
+        }
+    }
+}
+
+private struct WeeklyProgressReportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var userSession: UserSession
+    @ObservedObject private var tracker = LearningTracker.shared
+    @ObservedObject private var fluency = FluencyService.shared
+
+    @State private var report: WeeklyProgressReport?
+    @State private var loading = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.lg) {
+                    reportHeader
+                    if let report {
+                        reportSection(title: "Summary", items: [report.summary])
+                        reportSection(title: "Highlights", items: report.highlights)
+                        reportSection(title: "Focus Next Week", items: report.focus)
+                    } else if loading {
+                        ProgressView("Generating report...")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else {
+                        Text("No report yet.")
+                            .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                    }
+
+                    Button(action: { Task { await generateReport() } }) {
+                        HStack {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Regenerate Report")
+                        }
+                        .font(LayRunaTheme.Typography.headline(15))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Capsule().fill(LayRunaTheme.Purple.primary))
+                    }
+                    .disabled(loading)
+                }
+                .padding(LayRunaTheme.Spacing.md)
+            }
+            .background(LayRunaTheme.Gold.background.ignoresSafeArea())
+            .navigationTitle("Weekly AI Report")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("common.close".localized) { dismiss() }
+                }
+            }
+            .task { await generateReport() }
+        }
+    }
+
+    private var reportHeader: some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+            Text("Weekly snapshot")
+                .font(LayRunaTheme.Typography.title(20))
+                .foregroundColor(LayRunaTheme.Gold.textPrimary)
+            Text("Fluency: \(fluency.currentScore)/100 • Streak: \(tracker.currentStreak) days")
+                .font(LayRunaTheme.Typography.body(14))
+                .foregroundColor(LayRunaTheme.Gold.textSecondary)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                .fill(LayRunaTheme.Gold.surface)
+        )
+    }
+
+    private func reportSection(title: String, items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+            Text(title)
+                .font(LayRunaTheme.Typography.headline(16))
+                .foregroundColor(LayRunaTheme.Gold.textPrimary)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, text in
+                Text("• \(text)")
+                    .font(LayRunaTheme.Typography.body(14))
+                    .foregroundColor(LayRunaTheme.Gold.textSecondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                .fill(LayRunaTheme.Gold.surface)
+        )
+    }
+
+    private func generateReport() async {
+        loading = true
+        if userSession.canAccess(.premiumContent) {
+            report = await WeeklyProgressReportGenerator.generate()
+        } else {
+            report = WeeklyProgressReportGenerator.buildFallback(
+                tracker: LearningTracker.shared,
+                fluency: FluencyService.shared
+            )
+        }
+        loading = false
+    }
+}
+
+/// Static visual mockup for quick review in Xcode Canvas.
+private struct WeeklyProgressReportMockupView: View {
+    private let mock = WeeklyProgressReport(
+        summary: "This week you studied 64 words across 2 lessons, completed 5 games, and practiced in café 3 times. Your current fluency score is 68/100 (Intermediate).",
+        highlights: [
+            "Words studied: 64",
+            "Lessons completed: 2",
+            "Café sessions: 3"
+        ],
+        focus: [
+            "Add 2 more café speaking sessions for confidence.",
+            "Review weakest radar-chart topics before new layers.",
+            "Keep one short consistency session on low-energy days."
+        ]
+    )
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.lg) {
+                    VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+                        Text("Weekly snapshot")
+                            .font(LayRunaTheme.Typography.title(20))
+                            .foregroundColor(LayRunaTheme.Gold.textPrimary)
+                        Text("Fluency: 68/100 • Streak: 9 days")
+                            .font(LayRunaTheme.Typography.body(14))
+                            .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                            .fill(LayRunaTheme.Gold.surface)
+                    )
+
+                    mockSection(title: "Summary", lines: [mock.summary])
+                    mockSection(title: "Highlights", lines: mock.highlights)
+                    mockSection(title: "Focus Next Week", lines: mock.focus)
+
+                    Button(action: {}) {
+                        HStack {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Regenerate Report")
+                        }
+                        .font(LayRunaTheme.Typography.headline(15))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Capsule().fill(LayRunaTheme.Purple.primary))
+                    }
+                }
+                .padding(LayRunaTheme.Spacing.md)
+            }
+            .background(LayRunaTheme.Gold.background.ignoresSafeArea())
+            .navigationTitle("Weekly AI Report")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func mockSection(title: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+            Text(title)
+                .font(LayRunaTheme.Typography.headline(16))
+                .foregroundColor(LayRunaTheme.Gold.textPrimary)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text("• \(line)")
+                    .font(LayRunaTheme.Typography.body(14))
+                    .foregroundColor(LayRunaTheme.Gold.textSecondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                .fill(LayRunaTheme.Gold.surface)
+        )
+    }
+}
+
 // MARK: - Preview
+
+#Preview("Weekly Report Mockup") {
+    WeeklyProgressReportMockupView()
+}
 
 #Preview {
     ProfileView()

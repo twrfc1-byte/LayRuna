@@ -56,6 +56,9 @@ class LayRunaAIService: ObservableObject {
         temperature: Double = 0.8,
         model: String? = nil
     ) async throws -> String {
+        if LayRunaConfig.isOfflineModeEnabled {
+            throw LayRunaAIError.generationFailed("Offline mode is enabled")
+        }
         guard !openAIKey.isEmpty else {
             throw LayRunaAIError.modelNotAvailable
         }

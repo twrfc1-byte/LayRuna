@@ -1,108 +1,220 @@
 import SwiftUI
 import StoreKit
+import UIKit
 
 struct LayRunaPaywallView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var userSession: UserSession
     @State private var products: [Product] = []
     @State private var isLoading = false
-    
+    @State private var selectedPlan: Plan = .pro
+    @State private var statusMessage: String?
+    @State private var billingPeriod: BillingPeriod = .monthly
+
+    private enum Plan {
+        case free
+        case pro
+        case premium
+    }
+
+    private enum BillingPeriod: String {
+        case monthly
+        case yearly
+    }
+
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 24) {
-                    // Hero Section
-                    VStack(spacing: 16) {
-                        Image(systemName: "brain.head.profile.fill")
-                            .font(LayRunaTheme.Typography.display(32))
-                            .foregroundStyle(.blue.gradient)
-                        
+        NavigationStack {
+            ZStack {
+                LayRunaTheme.Gold.background.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(spacing: LayRunaTheme.Spacing.md) {
+                        Image("LayRunaLogoFull")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 180, maxHeight: 90)
+                            .padding(.top, LayRunaTheme.Spacing.md)
+
                         Text("paywall.unlock_title".localized)
-                            .font(.title.bold())
-                            .multilineTextAlignment(.center)
-                        
+                            .font(LayRunaTheme.Typography.title(34))
+                            .foregroundColor(LayRunaTheme.Gold.textPrimary)
+
                         Text("paywall.unlock_subtitle".localized)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(LayRunaTheme.Typography.body(16))
+                            .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                            .padding(.bottom, 8)
+
+                        Text("paywall.choose_plan".localized)
+                            .font(LayRunaTheme.Typography.headline(16))
+                            .foregroundColor(LayRunaTheme.Gold.textPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("paywall.billing".localized)
+                                .font(LayRunaTheme.Typography.caption(12))
+                                .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                            HStack(spacing: 12) {
+                                Text("paywall.billing_monthly".localized)
+                                    .font(LayRunaTheme.Typography.body(14))
+                                    .fontWeight(billingPeriod == .monthly ? .semibold : .regular)
+                                    .foregroundColor(billingPeriod == .monthly ? LayRunaTheme.Gold.textPrimary : LayRunaTheme.Gold.textMuted)
+                                Spacer()
+                                Toggle(
+                                    "",
+                                    isOn: Binding(
+                                        get: { billingPeriod == .yearly },
+                                        set: { billingPeriod = $0 ? .yearly : .monthly }
+                                    )
+                                )
+                                .tint(LayRunaTheme.Purple.primary)
+                                .labelsHidden()
+                                Spacer()
+                                Text("paywall.billing_yearly".localized)
+                                    .font(LayRunaTheme.Typography.body(14))
+                                    .fontWeight(billingPeriod == .yearly ? .semibold : .regular)
+                                    .foregroundColor(billingPeriod == .yearly ? LayRunaTheme.Gold.textPrimary : LayRunaTheme.Gold.textMuted)
+                            }
+                        }
+                        .padding(.vertical, 4)
+
+                        PlanCardView(
+                            title: "Free",
+                            subtitle: "Explore Layer 1 forever",
+                            price: "€0",
+                            priceCaption: "Forever free",
+                            features: [
+                                "Layer 1 vocabulary",
+                                "Sofia tutor",
+                                "Daily AI practice"
+                            ],
+                            cta: "Download Free",
+                            isSelected: selectedPlan == .free,
+                            accent: LayRunaTheme.Gold.primary,
+                            action: { selectedPlan = .free; Task { await continueWithSelectedPlan() } }
+                        )
+
+                        PlanCardView(
+                            title: "Pro",
+                            subtitle: "Everything you need to go fluent",
+                            price: proDisplayPrice,
+                            priceCaption: proCaption,
+                            features: [
+                                "All vocabulary layers",
+                                "All AI tutor personalities",
+                                "60 min/day AI Cafe practice",
+                                "Unlimited games",
+                                "Full sentence builder",
+                                "Adaptive Goal Station",
+                                "AI study tips"
+                            ],
+                            cta: "Start Pro Free",
+                            isSelected: selectedPlan == .pro,
+                            accent: LayRunaTheme.Purple.primary,
+                            action: { selectedPlan = .pro; Task { await continueWithSelectedPlan() } }
+                        )
+
+                        PlanCardView(
+                            title: "Premium",
+                            subtitle: "For the seriously committed",
+                            price: premiumDisplayPrice,
+                            priceCaption: premiumCaption,
+                            features: [
+                                "Everything in Pro",
+                                "Unlimited AI Cafe practice",
+                                "Weekly AI progress reports",
+                                "Offline mode (download decks)",
+                                "Fluency graph & radar chart"
+                            ],
+                            cta: "Get Premium",
+                            isSelected: selectedPlan == .premium,
+                            accent: LayRunaTheme.Purple.primaryLight,
+                            action: { selectedPlan = .premium; Task { await continueWithSelectedPlan() } }
+                        )
+
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .font(LayRunaTheme.Typography.caption(12))
+                                .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        }
+
+                        Button("paywall.redeem_code".localized) {
+                            redeemOfferCode()
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(LayRunaTheme.Purple.primary)
+                        .padding(.top, 4)
+
+                        Text("paywall.auto_renew_disclosure".localized)
+                            .font(LayRunaTheme.Typography.caption(12))
+                            .foregroundColor(LayRunaTheme.Gold.textSecondary)
                             .multilineTextAlignment(.center)
-                    }
-                    .padding(.top, 40)
-                    
-                    // Features
-                    VStack(spacing: 16) {
-                        FeatureRow(
-                            icon: "infinity",
-                            title: "paywall.unlimited_decks".localized,
-                            description: "paywall.unlimited_decks_desc".localized
-                        )
-                        
-                        FeatureRow(
-                            icon: "person.3.fill",
-                            title: "paywall.all_ai_tutors".localized,
-                            description: "paywall.all_tutors_desc".localized
-                        )
-                        
-                        FeatureRow(
-                            icon: "brain.filled.head.profile",
-                            title: "paywall.advanced_ai".localized,
-                            description: "paywall.advanced_ai_desc".localized
-                        )
-                        
-                        FeatureRow(
-                            icon: "chart.line.uptrend.xyaxis",
-                            title: "paywall.progress_analytics".localized,
-                            description: "paywall.analytics_desc".localized
-                        )
-                        
-                        FeatureRow(
-                            icon: "iphone.and.arrow.forward",
-                            title: "paywall.offline_mode".localized,
-                            description: "paywall.offline_desc".localized
-                        )
-                    }
-                    .padding(.horizontal)
-                    
-                    // Subscription Options
-                    VStack(spacing: 12) {
-                        ForEach(products, id: \.id) { product in
-                            SubscriptionOptionView(product: product) {
+                            .lineLimit(nil)
+                            .padding(.horizontal, LayRunaTheme.Spacing.md)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+
+                        HStack(spacing: 6) {
+                            Button("button.terms".localized) {
+                                UIApplication.shared.open(LayRunaConfig.termsOfServiceURL)
+                            }
+                            Text("•")
+                            Button("button.privacy".localized) {
+                                UIApplication.shared.open(LayRunaConfig.privacyPolicyURL)
+                            }
+                            Text("•")
+                            Button("button.restore".localized) {
                                 Task {
                                     isLoading = true
-                                    try await userSession.subscriptionManager.purchase(product)
+                                    _ = try? await userSession.subscriptionManager.restorePurchases()
                                     isLoading = false
-                                    dismiss()
                                 }
                             }
                         }
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                        .padding(.top, 4)
                     }
-                    .disabled(isLoading)
-                    
-                    // Footer
-                    VStack(spacing: 8) {
-                        Text("paywall.cancel_anytime".localized)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Button("button.terms".localized) { /* Open terms */ }
-                            Text("•")
-                            Button("button.privacy".localized) { /* Open privacy */ }
-                            Text("•")
-                            Button("button.restore".localized) { /* Restore purchases */ }
-                        }
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    }
-                    
-                    Spacer(minLength: 100)
+                    .padding(.horizontal, LayRunaTheme.Spacing.md)
+                    .padding(.bottom, 88)
                 }
-                .padding(.horizontal)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button(action: closePaywall) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(LayRunaTheme.Purple.primary.opacity(0.75))
+                }
+                .padding(.top, LayRunaTheme.Spacing.sm)
+                .padding(.trailing, LayRunaTheme.Spacing.md)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button(action: closePaywall) {
+                    Text("Not now")
+                        .font(LayRunaTheme.Typography.headline(18))
+                        .foregroundColor(LayRunaTheme.Purple.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(LayRunaTheme.Gold.surface)
+                }
+                .buttonStyle(.plain)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .frame(height: 1)
+                        .foregroundColor(LayRunaTheme.Gold.textMuted.opacity(0.18))
+                }
             }
             .navigationTitle("paywall.LayRuna_pro".localized)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(LayRunaTheme.Gold.surface.opacity(0.94), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("common.close".localized) { dismiss() }
+                    Button("common.close".localized, action: closePaywall)
+                        .fontWeight(.semibold)
+                        .foregroundColor(LayRunaTheme.Purple.primary)
                 }
             }
         }
@@ -111,58 +223,241 @@ struct LayRunaPaywallView: View {
             products = userSession.subscriptionManager.products
         }
     }
+
+    private func closePaywall() {
+        userSession.subscriptionManager.showPaywall = false
+        dismiss()
+    }
+
+    /// Presents Apple's Offer Code redemption sheet. Redeemed offers are delivered as
+    /// verified StoreKit transactions and grant entitlement through the normal path.
+    private func redeemOfferCode() {
+        guard #available(iOS 16.0, *),
+              let scene = UIApplication.shared.connectedScenes
+                .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
+        else {
+            statusMessage = "Code redemption isn't available right now."
+            return
+        }
+        Task {
+            do {
+                try await userSession.subscriptionManager.presentOfferCodeRedemption(in: scene)
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private var proProduct: Product? {
+        product(forTier: "pro", period: billingPeriod)
+    }
+
+    private var premiumProduct: Product? {
+        product(forTier: "premium", period: billingPeriod)
+    }
+
+    private func product(forTier tier: String, period: BillingPeriod) -> Product? {
+        let wantYearly = (period == .yearly)
+        return products.first { p in
+            guard LayRunaConfig.storeKitProductToTier[p.id] == tier else { return false }
+            let id = p.id.lowercased()
+            return wantYearly ? id.contains("yearly") : id.contains("monthly")
+        }
+    }
+
+    /// Always show the real StoreKit price for the user's storefront/currency, so the displayed
+    /// amount matches what Apple actually charges (avoids price-mismatch App Review rejections and
+    /// wrong currencies for non-EUR storefronts). Falls back to a placeholder only when the product
+    /// hasn't loaded yet.
+    private var proDisplayPrice: String {
+        proProduct?.displayPrice ?? "€—"
+    }
+
+    private var premiumDisplayPrice: String {
+        premiumProduct?.displayPrice ?? "€—"
+    }
+
+    private var proCaption: String {
+        switch billingPeriod {
+        case .monthly:
+            return "paywall.per_month".localized
+        case .yearly:
+            return "paywall.per_year".localized
+        }
+    }
+
+    private var premiumCaption: String {
+        switch billingPeriod {
+        case .monthly:
+            return "paywall.per_month".localized
+        case .yearly:
+            return "paywall.per_year".localized
+        }
+    }
+
+    private func continueWithSelectedPlan() async {
+        isLoading = true
+        defer { isLoading = false }
+        statusMessage = nil
+
+        switch selectedPlan {
+        case .free:
+            closePaywall()
+        case .pro:
+            guard let product = proProduct else {
+                statusMessage = "Subscription products are unavailable."
+                return
+            }
+            do {
+                try await userSession.subscriptionManager.purchase(product)
+                closePaywall()
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        case .premium:
+            guard let product = premiumProduct else {
+                statusMessage = "Subscription products are unavailable."
+                return
+            }
+            do {
+                try await userSession.subscriptionManager.purchase(product)
+                closePaywall()
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func restorePurchases() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let result = try await userSession.subscriptionManager.restorePurchases()
+            switch result {
+            case .restored:
+                closePaywall()
+            case .noPurchasesFound:
+                statusMessage = "No active purchases were found for this Apple ID."
+            }
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
 }
 
-struct FeatureRow: View {
-    let icon: String
+private struct PlanCardView: View {
     let title: String
-    let description: String
-    
+    let subtitle: String
+    let price: String
+    let priceCaption: String
+    let features: [String]
+    let cta: String
+    let isSelected: Bool
+    let accent: Color
+    let action: () -> Void
+
     var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.blue)
-                .frame(width: 30, alignment: .center)
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                Text(description)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(LayRunaTheme.Typography.title(28))
+                        .foregroundColor(LayRunaTheme.Gold.textPrimary)
+                    Text(subtitle)
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .foregroundColor(LayRunaTheme.Gold.textSecondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(price)
+                        .font(LayRunaTheme.Typography.title(36))
+                        .foregroundColor(LayRunaTheme.Gold.textPrimary)
+                    Text(priceCaption)
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .foregroundColor(LayRunaTheme.Gold.textMuted)
+                }
             }
-            
-            Spacer()
+
+            Divider().overlay(LayRunaTheme.Gold.textMuted.opacity(0.2))
+
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(features, id: \.self) { feature in
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.mint)
+                            .font(.caption)
+                        Text(feature)
+                            .font(LayRunaTheme.Typography.body(14))
+                            .foregroundColor(LayRunaTheme.Gold.textPrimary)
+                    }
+                }
+            }
+
+            Button(action: action) {
+                HStack {
+                    Text(cta)
+                        .font(LayRunaTheme.Typography.body(14))
+                        .fontWeight(.semibold)
+                    Image(systemName: "arrow.right")
+                }
+                .foregroundColor(LayRunaTheme.Purple.primary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
+                        .fill(LayRunaTheme.Gold.surfaceLight)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
+                                .stroke(accent.opacity(0.35), lineWidth: 1.2)
+                        )
+                )
+            }
+            .disabled(false)
         }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                .fill(LayRunaTheme.Gold.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: LayRunaTheme.Radius.lg)
+                        .stroke(isSelected ? accent : LayRunaTheme.Gold.textMuted.opacity(0.2), lineWidth: isSelected ? 2 : 1)
+                )
+                .shadow(color: Color.black.opacity(0.04), radius: 10, y: 4)
+        )
     }
 }
 
 struct SubscriptionOptionView: View {
     let product: Product
     let onPurchase: () -> Void
-    
+
+    private var trialLabel: String? {
+        guard let intro = product.subscription?.introductoryOffer,
+              intro.paymentMode == .freeTrial else { return nil }
+        return "\(intro.period.value)-day free trial"
+    }
+
     var body: some View {
         Button(action: onPurchase) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(product.displayName)
                         .font(.headline)
-                    
-                    if product.id.contains("annual") {
+
+                    if product.id.contains("yearly") {
                         Text("paywall.save_popular".localized)
                             .font(.caption)
                             .foregroundColor(.orange)
                             .fontWeight(.semibold)
-                    } else {
-                        Text("paywall.free_trial".localized)
+                    } else if let trial = trialLabel {
+                        Text(trial)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.green)
                     }
                 }
-                
+
                 Spacer()
-                
+
                 Text(product.displayPrice)
                     .font(.title3.bold())
             }
@@ -172,7 +467,7 @@ struct SubscriptionOptionView: View {
                     .fill(Color(.systemBackground))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(product.id.contains("annual") ? Color.blue : Color(.systemGray4), lineWidth: 2)
+                            .stroke(product.id.contains("yearly") ? Color.blue : Color(.systemGray4), lineWidth: 2)
                     )
             )
         }

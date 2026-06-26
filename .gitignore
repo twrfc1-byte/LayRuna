@@ -24,3 +24,17 @@ xcuserdata/
 # Swift Package Manager
 .build/
 .swiftpm/
+
+# Project build artifacts / screenshots cache
+.derived_data_screenshots/
+.derived_data_screenshots_test/
+*.zip
+
+# Claude Code local working dirs
+.claude/
+
+# Supabase local temp
+supabase/.temp/
+
+# Private / financial
+FINANCIALS/

@@ -223,6 +223,7 @@ struct LayRunaCafeView: View {
                 // Prefer robust auto-detection from current progress (last_completed can be stale).
                 viewModel.setupSession(with: nil as Deck?)
             }
+            Task { await ElevenLabsService.shared.fetchVoices() }
         }
         .onDisappear {
             audioTimer?.invalidate()

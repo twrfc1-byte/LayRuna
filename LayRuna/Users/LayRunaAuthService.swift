@@ -98,7 +98,9 @@ private struct ProfileWithPlacement: Codable {
     let targetLanguageName: String?
     let baseLanguage: String?
     let baseLanguageName: String?
-    
+    let subscriptionTier: String?
+    let subscriptionExpiresAt: String?
+
     enum CodingKeys: String, CodingKey {
         case hasCompletedPlacement = "has_completed_placement"
         case placementLevel = "placement_level"
@@ -106,8 +108,12 @@ private struct ProfileWithPlacement: Codable {
         case targetLanguageName = "target_language_name"
         case baseLanguage = "base_language"
         case baseLanguageName = "base_language_name"
+        case subscriptionTier = "subscription_tier"
+        case subscriptionExpiresAt = "subscription_expires_at"
     }
 }
+
+private struct EmptyResponse: Decodable {}
 
 // MARK: - Keychain Helper (for fresh install detection)
 
@@ -360,6 +366,9 @@ final class LayRunaAuthService: ObservableObject {
         
         // Clear user session data
         UserSession.shared.clearAuthData()
+
+        // Drop any server-granted membership so it doesn't carry to the next account on this device
+        UserSession.shared.subscriptionManager.clearServerTier()
         
         // Clear progress cache
         ProgressService.shared.clearCache()
@@ -433,12 +442,23 @@ final class LayRunaAuthService: ObservableObject {
         do {
             let response: [ProfileWithPlacement] = try await supabase
                 .from("profiles")
-                .select("has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name")
+                .select("has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name, subscription_tier, subscription_expires_at")
                 .eq("id", value: userId.uuidString)
                 .execute()
                 .value
             
             if let profile = response.first {
+                // Apply server-granted membership tier (max(Apple, server) is resolved inside).
+                // Runs regardless of placement status so comps/testers are honored immediately.
+                if let tierRaw = profile.subscriptionTier,
+                   let serverTier = LayRunaSubscriptionManager.SubscriptionTier(rawValue: tierRaw) {
+                    let expiry = profile.subscriptionExpiresAt.flatMap { Self.parseISODate($0) }
+                    await MainActor.run {
+                        UserSession.shared.subscriptionManager.applyServerTier(serverTier, expiresAt: expiry)
+                    }
+                    print("✅ Server membership tier applied: \(serverTier.rawValue)")
+                }
+
                 // Restore placement completion status
                 if profile.hasCompletedPlacement == true {
                     await MainActor.run {
@@ -665,6 +685,17 @@ final class LayRunaAuthService: ObservableObject {
         }
     }
     
+    /// Parse a Postgres timestamptz string (e.g. "2026-07-26T12:00:00+00:00" or with fractional
+    /// seconds) into a Date. Returns nil if unparseable.
+    static func parseISODate(_ raw: String) -> Date? {
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFraction.date(from: raw) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: raw)
+    }
+
     /// Helper: Convert 2-letter db code to full TTS code
     private func languageDbCodeToFullCode(_ dbCode: String) -> String {
         switch dbCode.lowercased() {
@@ -1043,10 +1074,17 @@ final class LayRunaAuthService: ObservableObject {
             
             print("🔐 User data deleted from database")
             
-            // Finally, delete the auth user
-            // Note: This requires a server-side function or admin API
-            // For now, we'll sign out and the user record remains but is orphaned
-            // In production, you'd call a Supabase Edge Function with admin privileges
+            // Delete the auth user record via privileged Edge Function
+            do {
+                _ = try await supabase.functions.invoke(
+                    "delete-user",
+                    options: FunctionInvokeOptions(method: .post)
+                ) as EmptyResponse
+                print("🔐 Auth user deleted via Edge Function")
+            } catch {
+                print("⚠️ Edge Function failed; proceeding with sign out: \(error)")
+                // Deliberately fall through — table data is already gone; worst case is orphaned auth row
+            }
             
             try await supabase.auth.signOut()
             
