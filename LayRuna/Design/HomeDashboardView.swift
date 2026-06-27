@@ -830,7 +830,14 @@ class HomeDashboardViewModel: ObservableObject {
         if layerCode.lowercased() == "1a" {
             return true
         }
-        
+
+        // Already studied to 90%+ → always unlocked (can't be locked out of completed content).
+        let ownProgress = max(
+            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode)"),
+            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode.lowercased())")
+        )
+        if ownProgress >= 0.9 { return true }
+
         let maxUnlocked = maxLayerFromPlacement(placementLevel)
         let allLayerOrder = ["1a", "1b", "1c", "2a", "2b", "2c", "3a", "3b", "3c", "3d", "3e", "3f", "3g", "3h", "4a", "4b", "4c"]
         

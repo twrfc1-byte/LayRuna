@@ -726,9 +726,13 @@ struct LayerGroupSection: View {
     private func isLayerUnlocked(_ layer: Layer) -> Bool {
         // First layer of first group is always unlocked
         if layer.code == "1a" { return true }
-        
+
+        // Already studied to 90%+ → always unlocked (never lock a user out of completed content,
+        // even if placement is stale/lost). Cloud progress is restored into these keys on load.
+        if layerProgress(for: layer) >= 0.9 { return true }
+
         // Check placement level - layers at or below placement are unlocked
-        let placementNum = placementLevelCode.replacingOccurrences(of: "L", with: "")
+        let placementNum = placementLevelCode.replacingOccurrences(of: "L", with: "").replacingOccurrences(of: "l", with: "")
         if let placementIndex = Int(placementNum.first?.description ?? "0") {
             let layerIndex = Int(layer.code.first?.description ?? "0") ?? 0
             if layerIndex <= placementIndex { return true }
@@ -793,6 +797,15 @@ enum LayerUnlockHelper {
     
     static func isLayerUnlocked(_ layer: Layer, placementLevelCode: String = "L0") -> Bool {
         if layer.code == "1a" { return true }
+        // A layer the user has already studied to 90%+ stays unlocked forever — you can never be
+        // locked out of content you've completed. This is the safety net for stale/lost placement
+        // (e.g. user_progress.placement_level reset to "1a" after a reinstall): cloud progress is
+        // restored into these keys on load, so completed layers self-heal regardless of placement.
+        let ownProgress = max(
+            UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)"),
+            UserDefaults.standard.double(forKey: "layer_progress_\(layer.code.lowercased())")
+        )
+        if ownProgress >= 0.9 { return true }
         var code = placementLevelCode.trimmingCharacters(in: .whitespaces).lowercased()
         // Normalize CEFR raw from cloud (a1, a2, b1, b2, c1) to layer code
         let cefrToLayer: [String: String] = ["a1": "1a", "a2": "2a", "b1": "4a", "b2": "7a", "c1": "10a"]

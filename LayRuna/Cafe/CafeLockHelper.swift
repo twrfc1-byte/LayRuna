@@ -1,15 +1,16 @@
 // CafeLockHelper.swift
 // LayRuna - Helper to manage café unlock and layer progression logic
 //
-// LayRuna Learning Flow (OPTION C - HYBRID):
-// Within a group: Study 90%+ → Next layer unlocks (no café required)
-// Between groups: ALL café completions from previous group required
+// LayRuna Learning Flow:
+// - Placement: your assessed level and everything below it is unlocked up front.
+// - Per layer, in order: classroom lesson → study deck to 90% → café practice to completion →
+//   the NEXT layer unlocks. Café IS required to advance past each layer.
+// - Safety net: any layer already studied to 90%+ stays unlocked forever (you can never be
+//   locked out of completed content, even if placement is stale).
 //
-// Example:
-// - 1a available (first layer)
-// - Study 1a to 90% → 1b unlocks (no café needed yet)
-// - Study 1b to 90% → 1c unlocks (no café needed yet)
-// - Complete café for 1a + 1b + 1c → 2a unlocks (group transition!)
+// Example (placement L0):
+// - 1a available → lesson + study 90% + café done → 1b unlocks
+// - 1b lesson + study 90% + café done → 1c unlocks ... and so on
 //
 // ✅ LOCALIZED: All user-facing strings now use .localized
 
@@ -235,7 +236,17 @@ struct CafeLockHelper {
         if currentIndex == 0 {
             return true
         }
-        
+
+        // Already studied to 90%+ → always available (never lock a user out of completed content,
+        // even if placement is stale/lost). Mirrors LayerUnlockHelper.isLayerUnlocked.
+        let ownProgress = max(
+            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode)"),
+            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode.lowercased())")
+        )
+        if ownProgress >= 0.9 {
+            return true
+        }
+
         // Use previous-layer gate consistently across all boundaries.
         let previousLayer = allLayers[currentIndex - 1]
         let progressExact = UserDefaults.standard.double(forKey: "layer_progress_\(previousLayer.code)")
