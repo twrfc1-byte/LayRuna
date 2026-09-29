@@ -78,54 +78,54 @@ struct LayRunaPaywallView: View {
                         .padding(.vertical, 4)
 
                         PlanCardView(
-                            title: "Free",
-                            subtitle: "Explore Layer 1 forever",
+                            title: "subscription.free".localized,
+                            subtitle: "paywall.free_desc".localized,
                             price: "€0",
-                            priceCaption: "Forever free",
+                            priceCaption: "paywall.forever_free".localized,
                             features: [
-                                "Layer 1 vocabulary",
-                                "Sofia tutor",
-                                "Daily AI practice"
+                                "paywall.plan.free.1".localized,
+                                "paywall.plan.free.2".localized,
+                                "paywall.plan.free.3".localized
                             ],
-                            cta: "Download Free",
+                            cta: "paywall.cta_free".localized,
                             isSelected: selectedPlan == .free,
                             accent: LayRunaTheme.Gold.primary,
                             action: { selectedPlan = .free; Task { await continueWithSelectedPlan() } }
                         )
 
                         PlanCardView(
-                            title: "Pro",
-                            subtitle: "Everything you need to go fluent",
+                            title: "subscription.pro".localized,
+                            subtitle: "paywall.pro_desc".localized,
                             price: proDisplayPrice,
                             priceCaption: proCaption,
                             features: [
-                                "All vocabulary layers",
-                                "All AI tutor personalities",
-                                "60 min/day AI Cafe practice",
-                                "Unlimited games",
-                                "Full sentence builder",
-                                "Adaptive Goal Station",
-                                "AI study tips"
+                                "paywall.plan.pro.1".localized,
+                                "paywall.plan.pro.2".localized,
+                                "paywall.plan.pro.3".localized,
+                                "paywall.plan.pro.4".localized,
+                                "paywall.plan.pro.5".localized,
+                                "paywall.plan.pro.6".localized,
+                                "paywall.plan.pro.7".localized
                             ],
-                            cta: "Start Pro Free",
+                            cta: "paywall.cta_pro".localized,
                             isSelected: selectedPlan == .pro,
                             accent: LayRunaTheme.Purple.primary,
                             action: { selectedPlan = .pro; Task { await continueWithSelectedPlan() } }
                         )
 
                         PlanCardView(
-                            title: "Premium",
-                            subtitle: "For the seriously committed",
+                            title: "subscription.premium".localized,
+                            subtitle: "paywall.premium_desc".localized,
                             price: premiumDisplayPrice,
                             priceCaption: premiumCaption,
                             features: [
-                                "Everything in Pro",
-                                "Unlimited AI Cafe practice",
-                                "Weekly AI progress reports",
-                                "Offline mode (download decks)",
-                                "Fluency graph & radar chart"
+                                "paywall.plan.premium.1".localized,
+                                "paywall.plan.premium.2".localized,
+                                "paywall.plan.premium.3".localized,
+                                "paywall.plan.premium.4".localized,
+                                "paywall.plan.premium.5".localized
                             ],
-                            cta: "Get Premium",
+                            cta: "paywall.cta_premium".localized,
                             isSelected: selectedPlan == .premium,
                             accent: LayRunaTheme.Purple.primaryLight,
                             action: { selectedPlan = .premium; Task { await continueWithSelectedPlan() } }
@@ -191,7 +191,7 @@ struct LayRunaPaywallView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button(action: closePaywall) {
-                    Text("Not now")
+                    Text("paywall.not_now".localized)
                         .font(LayRunaTheme.Typography.headline(18))
                         .foregroundColor(LayRunaTheme.Purple.primary)
                         .frame(maxWidth: .infinity)
@@ -236,7 +236,7 @@ struct LayRunaPaywallView: View {
               let scene = UIApplication.shared.connectedScenes
                 .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
         else {
-            statusMessage = "Code redemption isn't available right now."
+            statusMessage = "paywall.error.redeem_unavailable".localized
             return
         }
         Task {
@@ -305,7 +305,7 @@ struct LayRunaPaywallView: View {
             closePaywall()
         case .pro:
             guard let product = proProduct else {
-                statusMessage = "Subscription products are unavailable."
+                statusMessage = "paywall.error.products_unavailable".localized
                 return
             }
             do {
@@ -316,7 +316,7 @@ struct LayRunaPaywallView: View {
             }
         case .premium:
             guard let product = premiumProduct else {
-                statusMessage = "Subscription products are unavailable."
+                statusMessage = "paywall.error.products_unavailable".localized
                 return
             }
             do {
@@ -337,7 +337,7 @@ struct LayRunaPaywallView: View {
             case .restored:
                 closePaywall()
             case .noPurchasesFound:
-                statusMessage = "No active purchases were found for this Apple ID."
+                statusMessage = "paywall.error.no_purchases".localized
             }
         } catch {
             statusMessage = error.localizedDescription
@@ -434,7 +434,7 @@ struct SubscriptionOptionView: View {
     private var trialLabel: String? {
         guard let intro = product.subscription?.introductoryOffer,
               intro.paymentMode == .freeTrial else { return nil }
-        return "\(intro.period.value)-day free trial"
+        return "paywall.free_trial_days".localized(with: ["days": "\(intro.period.value)"])
     }
 
     var body: some View {

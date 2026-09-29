@@ -38,3 +38,6 @@ supabase/.temp/
 
 # Private / financial
 FINANCIALS/
+
+# Apple Sign in private keys
+*.p8

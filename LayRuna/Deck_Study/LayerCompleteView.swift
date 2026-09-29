@@ -185,7 +185,7 @@ struct LayerCompleteView: View {
                     Button(action: replay) {
                         HStack {
                             Image(systemName: "arrow.clockwise.circle")
-                            Text("Repeat Tutor Lesson")
+                            Text("complete.repeat_lesson".localized)
                         }
                         .font(LayRunaTheme.Typography.body(14))
                         .fontWeight(.semibold)

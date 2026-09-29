@@ -584,7 +584,7 @@ struct StreakDisplayView: View {
         if gameManager.currentStreak > 0 {
             HStack(spacing: 4) {
                 Image(systemName: "flame.fill").foregroundColor(LayRunaDesignSystem.accentCoral)
-                Text("\(gameManager.currentStreak) day\(gameManager.currentStreak == 1 ? "" : "s")")
+                Text(gameManager.currentStreak == 1 ? "games.one_day".localized : "stats.days_count".localized(with: ["count": "\(gameManager.currentStreak)"]))
                     .font(.subheadline.bold())
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -731,7 +731,7 @@ struct LevelCompleteView: View {
                 .shadow(color: LayRunaDesignSystem.accentCoral.opacity(0.5), radius: 20)
                 
                 VStack(spacing: 8) {
-                    Text(isPerfect ? "Perfect!" : "Level \(level) Complete!")
+                    Text(isPerfect ? "games.perfect".localized : "games.level_n_complete".localized(with: ["level": "\(level)"]))
                         .font(.title).fontWeight(.bold)
                     if isNewHighScore {
                         Text("games.new_high_score".localized).font(.headline).foregroundColor(LayRunaDesignSystem.accentCoral)
@@ -763,13 +763,13 @@ struct LevelCompleteView: View {
                             Text("games.bonuses".localized).font(.caption).foregroundColor(.secondary)
                             HStack(spacing: 12) {
                                 if wasFirstGameToday {
-                                    Label("Daily 2X", systemImage: "gift.fill").font(.caption).foregroundColor(.green)
+                                    Label("games.daily_bonus".localized, systemImage: "gift.fill").font(.caption).foregroundColor(.green)
                                 }
                                 if isPerfect {
-                                    Label("Perfect 1.5X", systemImage: "crown.fill").font(.caption).foregroundColor(LayRunaDesignSystem.primaryIndigo)
+                                    Label("games.perfect_bonus".localized, systemImage: "crown.fill").font(.caption).foregroundColor(LayRunaDesignSystem.primaryIndigo)
                                 }
                                 if streakDays > 1 {
-                                    Label("\(streakDays) day streak", systemImage: "flame.fill").font(.caption).foregroundColor(LayRunaDesignSystem.accentCoral)
+                                    Label("games.streak_bonus".localized(with: ["count": "\(streakDays)"]), systemImage: "flame.fill").font(.caption).foregroundColor(LayRunaDesignSystem.accentCoral)
                                 }
                             }
                         }
@@ -844,7 +844,7 @@ struct LevelCompleteView: View {
                     Button(action: onPlayAgain) {
                         HStack {
                             Image(systemName: "arrow.clockwise")
-                            Text(stars < 2 ? "Try for 2 Stars" : "Play Again")
+                            Text(stars < 2 ? "games.try_for_2_stars".localized : "games.play_again".localized)
                         }
                         .font(.headline).foregroundColor(.white)
                         .frame(maxWidth: .infinity).padding()

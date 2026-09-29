@@ -26,9 +26,9 @@ class LayRunaCafeViewModel: ObservableObject {
     // MARK: - Published Properties
     @Published var sessionTime: TimeInterval = 0
     @Published var showVocabularyProgress = false
-    @Published var tutorName: String = "Tutor"
+    @Published var tutorName: String = "Sofia"
     @Published var tutorMood: TutorMood = .neutral
-    @Published var tutorStatusText = "Ready to chat!"
+    @Published var tutorStatusText = "Ready to chat!"  // unused in UI
     @Published var isTutorSpeaking = false
     @Published var speakingScale: CGFloat = 1.0
     @Published var messages: [CafeMessage] = []
@@ -49,6 +49,59 @@ class LayRunaCafeViewModel: ObservableObject {
     @Published var recoveryMessage: String?
     @Published var recoveryAllowsRetry: Bool = false
     private var recoveryRetryAction: (() -> Void)?
+
+    // MARK: - Tutor brain (ai-tutor `cafe_turn` role-play)
+
+    /// Extra info shown under a tutor bubble (corrections tip card + out-of-character coach tip).
+    struct BrainBubbleExtras {
+        let corrections: [BrainCorrection]
+        let coachTip: String?
+    }
+
+    /// True while the Café is driven by the shared tutor brain; false → existing chat path.
+    @Published var brainActive = false
+    @Published var brainStageIndex = 0
+    @Published var brainStageTitle = ""
+    @Published var brainScenarioTitle = ""
+    @Published var brainStageCount = 0
+    @Published var brainCompletedStages: Set<Int> = []
+    @Published var brainSceneOver = false
+    /// Server suggestions (target language) shown as tappable chips.
+    @Published var brainSuggestions: [String] = []
+    @Published var brainExtras: [UUID: BrainBubbleExtras] = [:]
+    /// Every correction this session, for the recap sheet.
+    @Published var brainCorrectionsLog: [BrainCorrection] = []
+    @Published var showSessionRecap = false
+    private var brainCards: [BrainCard] = []
+    private var brainFailures = 0
+    private var brainProfileSent = false
+    private var nextMessageIsSpoken = false
+    private var spokenMessageCount = 0
+    private var typedMessageCount = 0
+    private var learnerLinesThisSession: [String] = []
+
+    /// All scenario stages done (always true when the brain isn't driving the session).
+    var brainStagesSatisfied: Bool {
+        guard brainActive else { return true }
+        if brainSceneOver { return true }
+        return brainStageCount > 0 && brainCompletedStages.count >= brainStageCount
+    }
+
+    /// Café completion (CONTRACT): every scenario stage complete AND ≥ 90% of the layer's words used.
+    var isCafeSessionComplete: Bool { hasCompletedVocabulary && brainStagesSatisfied }
+
+    /// Active-layer words used / not used this session (recap).
+    var usedWordsThisSessionList: [VocabularyWord] {
+        activeLayerWords.filter { wordsUsedThisSession.contains($0.targetText) }
+    }
+    var missedWordsThisSession: [VocabularyWord] {
+        activeLayerWords.filter { !wordsUsedThisSession.contains($0.targetText) }
+    }
+    private var activeLayerWords: [VocabularyWord] {
+        guard let active = normalizedActiveLayerCode else { return vocabularyWords }
+        return vocabularyWords.filter { $0.layerCode.lowercased() == active }
+    }
+    var userMessageCount: Int { messages.filter { $0.isUser }.count }
 
     // MARK: - Sentence Builder
     
@@ -266,7 +319,7 @@ class LayRunaCafeViewModel: ObservableObject {
     private func avatarName(for personalityId: String) -> String {
         switch personalityId {
         case "friendly": return "Sofia"
-        case "direct": return "Carlos"
+        case "direct": return "George"
         case "playful": return "Kayla"
         case "calm": return "Claudia"
         case "business": return "Fred"
@@ -305,6 +358,14 @@ class LayRunaCafeViewModel: ObservableObject {
     private func detectCurrentLayer() -> String {
         let allLayers = LayerMethodCurriculum.allLayersSorted
         let placementLevel = UserDefaults.standard.string(forKey: "placementLevelCode") ?? "L0"
+
+        // Lesson → Deck → Café: prefer the first layer whose Café is open (deck ≥ 90%) but not yet completed.
+        for layer in allLayers where LayerUnlockHelper.isCafeOpen(layerCode: layer.code) && !LocalProgressStore.cafeCompleted(layer.code) {
+            if LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevel) {
+                print("🔍 Auto-detected café layer (deck ≥ 90%, café pending): \(layer.code)")
+                return layer.code
+            }
+        }
 
         for layer in allLayers {
             guard LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevel) else { continue }
@@ -355,6 +416,24 @@ class LayRunaCafeViewModel: ObservableObject {
         self.hasCelebrated = false
         self.layersMarkedCompleteThisSession = []
         self.wordsUsedThisSession = []
+
+        brainActive = false
+        brainStageIndex = 0
+        brainStageTitle = ""
+        brainScenarioTitle = ""
+        brainStageCount = 0
+        brainCompletedStages = []
+        brainSceneOver = false
+        brainSuggestions = []
+        brainExtras = [:]
+        brainCorrectionsLog = []
+        brainFailures = 0
+        brainProfileSent = false
+        nextMessageIsSpoken = false
+        spokenMessageCount = 0
+        typedMessageCount = 0
+        learnerLinesThisSession = []
+        showSessionRecap = false
         
         activeSpeechTask?.cancel()
         activeSpeechTask = nil
@@ -392,7 +471,7 @@ class LayRunaCafeViewModel: ObservableObject {
         // Load vocabulary FIRST, then send welcome message
         activeSpeechTask = Task {
             await loadAllCompletedVocabularyAsync()  // This also loads saved progress
-            await sendWelcomeMessage()
+            await startBrainOrWelcome()
         }
     }
     
@@ -409,7 +488,7 @@ class LayRunaCafeViewModel: ObservableObject {
         
         activeSpeechTask = Task {
             await loadAllCompletedVocabularyAsync()
-            await sendWelcomeMessage()
+            await startBrainOrWelcome()
             print("☕ Café session started with \(vocabularyWords.count) total vocabulary words")
         }
     }
@@ -427,7 +506,7 @@ class LayRunaCafeViewModel: ObservableObject {
         
         activeSpeechTask = Task {
             await loadAllCompletedVocabularyAsync()
-            await sendWelcomeMessage()
+            await startBrainOrWelcome()
         }
     }
     
@@ -633,6 +712,9 @@ class LayRunaCafeViewModel: ObservableObject {
                     baseLanguageCode: baseLang
                 )
                 print("📚 Layer \(code): loaded \(cards.count) cards")
+                if code.lowercased() == layerCode {
+                    self.brainCards = cards.prefix(40).map { BrainCard(id: $0.id.uuidString, front: $0.front, back: $0.back) }
+                }
                 for card in cards {
                     let newWord = VocabularyWord(
                         baseText: card.front,
@@ -1240,6 +1322,10 @@ class LayRunaCafeViewModel: ObservableObject {
         messages.append(userMessage)
         conversationHistory.append(ConversationTurn(role: "user", content: trimmed))
         textInput = ""
+        if nextMessageIsSpoken { spokenMessageCount += 1 } else { typedMessageCount += 1 }
+        nextMessageIsSpoken = false
+        learnerLinesThisSession.append(trimmed)
+        brainSuggestions = []
         
         trackUserTopic(trimmed)
         TutorMemoryService.shared.extractMemoryFromMessage(trimmed)
@@ -1254,6 +1340,9 @@ class LayRunaCafeViewModel: ObservableObject {
         }
         
         activeSpeechTask = Task {
+            if brainActive, await brainTurn() {
+                return
+            }
             await generateAIResponse(to: trimmed)
         }
     }
@@ -1272,11 +1361,8 @@ class LayRunaCafeViewModel: ObservableObject {
         let focusedWords = vocabularyWords.prefix(6).map(\.targetText)
         let joined = focusedWords.joined(separator: ", ")
 
-        let recap = """
-        Perfecto. Repetimos la lección de \(layerCode.uppercased()) \(layerName).
-        Hoy practicamos estas palabras y estructuras: \(joined).
-        Ahora crea una frase usando al menos dos de ellas, y luego te ayudo a mejorarla.
-        """
+        let recap = TutorPhrases.forLanguage(targetLanguageCode)
+            .recapLine(layerCode: layerCode, layerName: layerName, words: joined)
         let translation = await translateToBaseLanguage(recap)
         addTutorMessage(recap, translation: translation)
     }
@@ -1976,8 +2062,9 @@ class LayRunaCafeViewModel: ObservableObject {
             
             print("📊 Layer \(layerCode): used=\(used), expected=\(expected), required=\(required) (\(Int(progress * 100))%)")
             
-            // Require at least 90% of expected words in THIS SESSION before clearing layer.
-            if used >= required {
+            // Require at least 90% of expected words in THIS SESSION before clearing layer —
+            // and, with the tutor brain, every scenario stage complete (CONTRACT café completion).
+            if used >= required && brainStagesSatisfied {
                 print("🎓 LAYER \(layerCode) COMPLETE this session! (\(Int(progress * 100))%)")
                 
                 // Mark this layer as complete
@@ -1995,8 +2082,8 @@ class LayRunaCafeViewModel: ObservableObject {
                 }
                 
                 // Announce the achievement (but don't stop the conversation)
-                let announcement = "🎉 ¡Muy bien! Has completado el vocabulario del nivel \(layerCode). ¡Sigue practicando!"
-                addTutorMessage(announcement, translation: "🎉 Great job! You've completed the vocabulary for level \(layerCode). Keep practicing!")
+                let announcement = TutorPhrases.forLanguage(targetLanguageCode).completeLine(layerCode: layerCode)
+                addTutorMessage(announcement, translation: TutorPhrases.forLanguage(baseLanguageCode).completeLine(layerCode: layerCode))
             }
         }
         
@@ -2008,8 +2095,8 @@ class LayRunaCafeViewModel: ObservableObject {
     private func checkOverallCompletion() {
         guard !hasCelebrated else { return }
         
-        // Check if overall vocabulary is at 90%+
-        if hasCompletedVocabulary {
+        // Check if overall vocabulary is at 90%+ (and all scenario stages, when the brain drives the Café)
+        if isCafeSessionComplete {
             hasCelebrated = true
             activeSpeechTask = Task {
                 await celebrateCompletion()
@@ -2046,8 +2133,8 @@ class LayRunaCafeViewModel: ObservableObject {
         
         guard !sessionEnded else { return }
         
-        let celebration = "🎉 ¡Felicidades! Has practicado todas las palabras. ¡Excelente trabajo!"
-        addTutorMessage(celebration, translation: "🎉 Congratulations! You've practiced all the words. Excellent work!")
+        let celebration = TutorPhrases.forLanguage(targetLanguageCode).celebrationLine
+        addTutorMessage(celebration, translation: TutorPhrases.forLanguage(baseLanguageCode).celebrationLine)
         
         // CRITICAL: Mark café as completed for ALL layers that contributed vocabulary
         // This fixes the bug where only one layer was marked complete
@@ -2146,18 +2233,17 @@ class LayRunaCafeViewModel: ObservableObject {
     }
     
     private func getFallbackResponse(to userText: String) -> String {
-        // Note: These are Spanish fallbacks. When AI is unavailable,
-        // we use simple responses. For full multilingual support,
-        // this would need a fallback dictionary per language.
+        // Simple replies used only when the AI is unavailable, in the target
+        // language (TutorPhrases).
         let userLower = userText.lowercased()
         
         // Basic Spanish fallbacks (most common target language)
         // These only trigger when the AI API is unavailable
         if userLower.contains("hola") || userLower.contains("hello") || userLower.contains("hi") {
-            return "¡Hola! 👋"
+            return "\(TutorPhrases.forLanguage(targetLanguageCode).hello) 👋"
         }
         if userLower.contains("bien") || userLower.contains("good") || userLower.contains("fine") {
-            return "¡Muy bien! 😊"
+            return "\(TutorPhrases.forLanguage(targetLanguageCode).praise[0]) 😊"
         }
         if userLower.contains("help") || userLower.contains("ayuda") {
             return "👍"
@@ -2285,6 +2371,7 @@ class LayRunaCafeViewModel: ObservableObject {
                 if !transcribedText.isEmpty {
                     textInput = transcribedText
                     liveTranscription = transcribedText
+                    nextMessageIsSpoken = true
                     sendTextMessage()
                 }
             }
@@ -2308,22 +2395,30 @@ class LayRunaCafeViewModel: ObservableObject {
         let unusedWords = vocabularyWords.filter { !$0.wasUsed }
         
         if unusedWords.isEmpty {
-            suggestions = ["¡Muy bien!", "Continuar", "Adiós"]
+            let phrases = TutorPhrases.forLanguage(targetLanguageCode)
+            suggestionHintWords = [:]
+            suggestions = [phrases.praise[0], phrases.continueLine, phrases.goodbye]
         } else {
-            suggestions = Array(unusedWords.prefix(3).map { "Try: \($0.english)" })
+            var hints: [String: VocabularyWord] = [:]
+            suggestions = Array(unusedWords.prefix(3).map { word in
+                let label = "cafe.suggestion_try".localized(with: ["word": word.english])
+                hints[label] = word
+                return label
+            })
+            suggestionHintWords = hints
         }
     }
+
+    /// Suggestion chip label → the word it hints at ("Try: …" chips).
+    private var suggestionHintWords: [String: VocabularyWord] = [:]
     
     func useSuggestion(_ suggestion: String) {
-        if suggestion.starts(with: "Try: ") {
-            let english = String(suggestion.dropFirst(5))
-            if let word = vocabularyWords.first(where: { $0.english == english }) {
-                let helpMessage = CafeMessage(
-                    text: "💡 In Spanish: \(word.targetText)",
-                    isUser: false
-                )
-                messages.append(helpMessage)
-            }
+        if let word = suggestionHintWords[suggestion] {
+            let helpMessage = CafeMessage(
+                text: "cafe.in_language_hint".localized(with: ["lang": targetLanguageName, "word": word.targetText]),
+                isUser: false
+            )
+            messages.append(helpMessage)
         } else {
             textInput = suggestion
             sendTextMessage()
@@ -2407,6 +2502,7 @@ class LayRunaCafeViewModel: ObservableObject {
         } else {
             hint = "Keep practicing conversation."
         }
+        brainSendProfileUpdate()
         TutorMemoryService.shared.incrementSessionCount()
         TutorMemoryService.shared.setSessionSummary(summaryText)
         TutorMemoryService.shared.setLastSessionMood(mood)
@@ -2418,5 +2514,167 @@ class LayRunaCafeViewModel: ObservableObject {
     deinit {
         sessionTimer?.invalidate()
         speakingAnimationTimer?.invalidate()
+    }
+}
+
+// MARK: - Tutor brain role-play (ai-tutor `cafe_turn`, `scenario`, `profile_update`)
+
+extension LayRunaCafeViewModel {
+
+    /// Opening line from the brain; falls back to the existing AI greeting.
+    func startBrainOrWelcome() async {
+        if await brainOpening() { return }
+        await sendWelcomeMessage()
+    }
+
+    /// "Stage 2 of 4"
+    var brainStageProgressText: String {
+        guard brainActive, brainStageCount > 0 else { return "" }
+        return "brain.cafe.stage_progress".localized(with: [
+            "current": "\(min(brainStageIndex + 1, brainStageCount))",
+            "total": "\(brainStageCount)"
+        ])
+    }
+
+    func useBrainSuggestion(_ suggestion: String) {
+        let text = suggestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isTutorSpeaking else { return }
+        sendMessage(text: text)
+    }
+
+    private func brainSharedFields() -> BrainShared? {
+        guard let code = currentLayerCode, !brainCards.isEmpty else { return nil }
+        return TutorBrainService.shared.sharedFields(layerCode: code, cards: brainCards)
+    }
+
+    private func brainOpening() async -> Bool {
+        guard !sessionEnded, let shared = brainSharedFields() else { return false }
+        isTyping = true
+        tutorMood = .thinking
+        async let scenarioResult = try? TutorBrainService.shared.scenario(layerCode: shared.layerCode)
+        do {
+            let turn = try await TutorBrainService.shared.cafeTurn(shared, stageIndex: 0, messages: [], usedWords: [])
+            let scenario = await scenarioResult
+            isTyping = false
+            guard !sessionEnded else { return true }
+            brainActive = true
+            brainStageIndex = 0
+            if let scenario {
+                brainScenarioTitle = scenario.title
+                brainStageCount = scenario.stages.count
+                brainStageTitle = scenario.stages.first?.title ?? ""
+            }
+            print("🧠 Café brain session: \(brainScenarioTitle) — \(brainStageCount) stages")
+            brainApply(turn, previousStage: 0)
+            return true
+        } catch {
+            _ = await scenarioResult
+            isTyping = false
+            print("⚠️ Café cafe_turn (opening) failed → existing chat path: \(error)")
+            return false
+        }
+    }
+
+    /// One learner turn through the brain. Returns false so the caller can use the existing chat path.
+    func brainTurn() async -> Bool {
+        guard let shared = brainSharedFields() else { return false }
+        isTyping = true
+        tutorMood = .thinking
+        let history = conversationHistory.suffix(16).map {
+            BrainChatMessage(role: $0.role == "user" ? "user" : "assistant", content: $0.content)
+        }
+        let stageBefore = brainStageIndex
+        do {
+            let turn = try await TutorBrainService.shared.cafeTurn(
+                shared,
+                stageIndex: stageBefore,
+                messages: Array(history),
+                usedWords: Array(wordsUsedThisSession)
+            )
+            isTyping = false
+            guard !sessionEnded else { return true }
+            brainFailures = 0
+            brainApply(turn, previousStage: stageBefore)
+            TutorIntelligenceService.shared.markResponseStart()
+            return true
+        } catch {
+            isTyping = false
+            brainFailures += 1
+            print("⚠️ Café cafe_turn failed (\(brainFailures)) → existing chat path: \(error)")
+            if brainFailures >= 2 {
+                // Stop waiting on the brain for the rest of this session.
+                brainActive = false
+                brainSuggestions = []
+            }
+            return false
+        }
+    }
+
+    private func brainApply(_ turn: BrainCafeTurn, previousStage: Int) {
+        if turn.stageComplete == true {
+            brainCompletedStages.insert(previousStage)
+        }
+        if let next = turn.nextStageIndex, next > previousStage {
+            for i in previousStage..<next { brainCompletedStages.insert(i) }
+        }
+        if turn.sceneOver == true {
+            brainSceneOver = true
+            for i in 0..<max(brainStageCount, previousStage + 1) { brainCompletedStages.insert(i) }
+        }
+        if let next = turn.nextStageIndex, next >= 0 {
+            brainStageIndex = brainStageCount > 0 ? min(next, brainStageCount - 1) : next
+        }
+        if brainStageCount == 0 {
+            // Scenario info unavailable: grow the known stage count as the scene moves on.
+            brainStageCount = brainStageIndex + 1
+        }
+        if let title = turn.stageTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            brainStageTitle = title
+        }
+
+        let reply = turn.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !reply.isEmpty {
+            let translation = turn.translation?.trimmingCharacters(in: .whitespacesAndNewlines)
+            addTutorMessage(reply, translation: (translation?.isEmpty == false) ? translation : nil)
+            let corrections = (turn.corrections ?? []).filter {
+                !($0.right ?? "").isEmpty || !($0.tip ?? "").isEmpty
+            }
+            let coach = turn.coachTip?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let coachTip = (coach?.isEmpty == false) ? coach : nil
+            if let last = messages.last, !last.isUser, last.text == reply, !corrections.isEmpty || coachTip != nil {
+                brainExtras[last.id] = BrainBubbleExtras(corrections: corrections, coachTip: coachTip)
+            }
+            brainCorrectionsLog.append(contentsOf: corrections)
+        }
+        brainSuggestions = Array((turn.suggestions ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .prefix(3))
+        suggestions = brainSuggestions
+
+        // Stage progress can complete the Café (stages + ≥ 90% words).
+        checkPerLayerCompletion()
+    }
+
+    /// End-of-session learner profile update (called from `endSession`, once).
+    func brainSendProfileUpdate() {
+        guard !brainProfileSent, userMessageCount > 0, let code = currentLayerCode else { return }
+        brainProfileSent = true
+        let mistakes = brainCorrectionsLog.prefix(20).compactMap { c -> BrainMistake? in
+            guard let right = c.right, !right.isEmpty else { return nil }
+            return BrainMistake(expected: right, said: c.wrong ?? "")
+        }
+        let events = BrainSessionEvents(
+            durationSec: Int(sessionTime),
+            stagesCompleted: brainCompletedStages.count,
+            stagesTotal: max(brainStageCount, brainCompletedStages.count),
+            checks: nil,
+            retaughtStages: nil,
+            mistakes: mistakes,
+            inputs: BrainInputs(spoken: spokenMessageCount, typed: typedMessageCount),
+            learnerLines: Array(learnerLinesThisSession.suffix(12)),
+            reteachHelped: nil
+        )
+        Task { await TutorBrainService.shared.profileUpdate(source: "cafe", layerCode: code, events: events) }
     }
 }

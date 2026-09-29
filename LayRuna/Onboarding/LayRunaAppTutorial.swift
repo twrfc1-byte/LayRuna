@@ -66,24 +66,24 @@ struct LayRunaAppTutorial: View {
                     )
                     .tag(0)
                     
-                    // Page 1: Flashcards — interactive simulation (flip card, then rate)
-                    TutorialFlashcardSimulationPage(
+                    // Page 1: Classroom lesson (each layer starts with the lesson: Lesson → Deck → Café)
+                    TutorialStepPage(
                         stepNumber: 1,
+                        stepLabel: localized("tutorial.classroom.step"),
+                        title: localized("tutor.lesson.title"),
+                        description: localized("tutorial.classroom.instruction"),
+                        hint: localized("tutorial.classroom.hint"),
+                        content: { TutorialDemoClassroom() }
+                    )
+                    .tag(1)
+                    
+                    // Page 2: Flashcards (deck) — interactive simulation (flip card, then rate)
+                    TutorialFlashcardSimulationPage(
+                        stepNumber: 2,
                         stepLabel: localized("tutorial.flashcards.step"),
                         title: localized("tutorial.flashcards.title"),
                         instruction: localized("tutorial.flashcards.instruction"),
                         localized: localized
-                    )
-                    .tag(1)
-                    
-                    // Page 2: Classroom lesson (new guided flow starts with lesson)
-                    TutorialStepPage(
-                        stepNumber: 2,
-                        stepLabel: "STEP 2",
-                        title: "Classroom Lesson",
-                        description: "Start each layer with a guided lesson so you understand the phrases before practice.",
-                        hint: "Open Classroom and complete the lesson first",
-                        content: { TutorialDemoClassroom() }
                     )
                     .tag(2)
                     
@@ -308,6 +308,14 @@ private enum TutorialFlashcardPhase {
 }
 
 private struct TutorialFlashcardSimulationPage: View {
+    /// Demo card front in the learner's target language.
+    private var targetPhrases: TutorPhrases {
+        let defaults = UserDefaults.standard
+        let code = defaults.string(forKey: "targetLanguageDbCode").flatMap { $0.isEmpty ? nil : $0 }
+            ?? defaults.string(forKey: "targetLanguageCode") ?? "es"
+        return TutorPhrases.forLanguage(code)
+    }
+
     let stepNumber: Int
     let stepLabel: String
     let title: String
@@ -405,9 +413,9 @@ private struct TutorialFlashcardSimulationPage: View {
                             .stroke(LayRunaTheme.Purple.primary.opacity(0.4), lineWidth: 1)
                     )
                 VStack(spacing: 8) {
-                    Text("🇪🇸")
+                    Text(targetPhrases.flag)
                         .font(.title)
-                    Text(isFlipped ? "Good morning" : "Buenos días")
+                    Text(isFlipped ? "tutorial.good_morning_en".localized : targetPhrases.goodMorning)
                         .font(.title2)
                         .fontWeight(.semibold)
                         .foregroundColor(LayRunaTheme.Purple.textPrimary)
@@ -483,11 +491,11 @@ private struct TutorialDemoClassroom: View {
             HStack {
                 Image(systemName: "books.vertical.fill")
                     .foregroundColor(.white)
-                Text("Classroom")
+                Text("tabs.classroom".localized)
                     .font(.headline)
                     .foregroundColor(.white)
                 Spacer()
-                Text("Step 1 of 7")
+                Text("tutor.lesson.classroom.step_progress".localized(with: ["current": "1", "total": "7"]))
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.9))
             }
@@ -498,7 +506,7 @@ private struct TutorialDemoClassroom: View {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
-                Text("Lesson -> Flashcards -> Cafe")
+                Text("tutorial.classroom.flow".localized)
                     .font(.subheadline)
                     .foregroundColor(LayRunaTheme.Purple.textPrimary)
                 Spacer()

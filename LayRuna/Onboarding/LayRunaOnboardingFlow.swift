@@ -633,7 +633,7 @@ struct LanguageSelectionScreen: View {
                     .font(LayRunaTheme.Typography.body(16))
                     .foregroundColor(LayRunaTheme.Gold.textMuted)
                 
-                TextField("Search languages...", text: $searchText)
+                TextField("onboarding.search_languages".localized, text: $searchText)
                     .font(LayRunaTheme.Typography.body(16))
                     .foregroundColor(LayRunaTheme.Gold.textPrimary)
                     .autocorrectionDisabled()
@@ -687,7 +687,7 @@ struct LanguageSelectionScreen: View {
                     
                     // All languages
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(searchText.isEmpty ? "ALL LANGUAGES" : "RESULTS")
+                        Text(searchText.isEmpty ? "onboarding.all_languages".localized : "onboarding.results".localized)
                             .font(LayRunaTheme.Typography.mono(12))
                             .foregroundColor(LayRunaTheme.Gold.textMuted)
                             .tracking(2)
@@ -1040,11 +1040,11 @@ struct OnboardingCarouselScreen: View {
     
     @State private var currentPage = 0
     
-    private let slides: [(icon: String, title: String, description: String, accentColor: Color)] = [
-        ("chart.bar.fill", "Find Your Level", "A quick assessment places you at the perfect starting point for your journey.", Color(hex: "8b5cf6")),
-        ("person.wave.2.fill", "Learn with AI", "Your personal tutor adapts to your pace and remembers your progress.", Color(hex: "d4af35")),
-        ("cup.and.saucer.fill", "Practice in the Café", "Have real conversations and build confidence speaking naturally.", Color(hex: "8b5cf6"))
-    ]
+    private var slides: [(icon: String, title: String, description: String, accentColor: Color)] { [
+        ("chart.bar.fill", "onboarding.slide_level_title".localized, "onboarding.slide_level_desc".localized, Color(hex: "8b5cf6")),
+        ("person.wave.2.fill", "onboarding.slide_ai_title".localized, "onboarding.feature_ai_desc".localized, Color(hex: "d4af35")),
+        ("cup.and.saucer.fill", "tutorial.recap_cafe".localized, "onboarding.feature_cafe_desc".localized, Color(hex: "8b5cf6"))
+    ] }
     
     var body: some View {
         VStack(spacing: 0) {
@@ -1101,7 +1101,7 @@ struct OnboardingCarouselScreen: View {
                 }
             }) {
                 HStack {
-                    Text(currentPage < slides.count - 1 ? "Next" : "Let's Begin")
+                    Text(currentPage < slides.count - 1 ? "common.next".localized : "onboarding.lets_begin".localized)
                         .font(LayRunaTheme.Typography.headline(16))
                         .fontWeight(.bold)
                     

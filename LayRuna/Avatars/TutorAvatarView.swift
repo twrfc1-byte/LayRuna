@@ -62,7 +62,7 @@ struct TutorAvatarView: View {
         .transaction { txn in
             txn.animation = nil
         }
-        .accessibilityLabel(Text("\(name) avatar"))
+        .accessibilityLabel(Text("accessibility.tutor_avatar".localized(with: ["name": name])))
     }
 
     // MARK: - Mood styling

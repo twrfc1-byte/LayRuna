@@ -2,21 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
-	<key>UILaunchScreen</key>
-	<dict>
-		<key>UIColorName</key>
-		<string>LaunchBackground</string>
-		<key>UIImageName</key>
-		<string>LayRunaLogoFull</string>
-		<key>UIImageRespectsSafeAreaInsets</key>
-		<true/>
-	</dict>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>LayRuna uses speech recognition to score your pronunciation and transcribe your spoken responses during study sessions and games.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Audio may be used for the tutor session when enabled.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -30,5 +15,14 @@
 			</array>
 		</dict>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LayRunaLogoFull</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

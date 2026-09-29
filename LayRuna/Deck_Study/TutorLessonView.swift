@@ -73,6 +73,12 @@ struct TutorLessonView: View {
                         vocabularyRecapPanel
                     case .finished:
                         lessonEndedEarlyPanel
+                    case .brainIntro, .brainTeach, .brainReteach:
+                        brainTeachPanel
+                    case .brainReteachLoading:
+                        brainWorkingPanel(text: "brain.lesson.reteach_loading".localized)
+                    case .brainCheck, .brainGrading, .brainFeedback:
+                        brainCheckPanel
                     }
                 }
                 .frame(maxHeight: .infinity)
@@ -137,6 +143,8 @@ struct TutorLessonView: View {
             }
             if newPhase == .vocabularyRecap {
                 avatarMood = .happy
+            } else if newPhase == .brainFeedback {
+                avatarMood = viewModel.brainAnswerCorrect == true ? .happy : .listening
             }
         }
         .onReceive(Timer.publish(every: 0.45, on: .main, in: .common).autoconnect()) { _ in
@@ -156,13 +164,13 @@ struct TutorLessonView: View {
                     .foregroundColor(LayRunaTheme.Purple.primary)
             }
 
-            Text("Loading your personalized lesson\(String(repeating: ".", count: loadingDotCount))")
+            Text("tutor.lesson.loading".localized + String(repeating: ".", count: loadingDotCount))
                 .font(LayRunaTheme.Typography.headline(18))
                 .foregroundColor(LayRunaTheme.Purple.textPrimary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
 
-            Text("This can take a few seconds while we prepare your next classroom step.")
+            Text("tutor.lesson.loading_hint".localized)
                 .font(LayRunaTheme.Typography.body(14))
                 .foregroundColor(LayRunaTheme.Purple.textSecondary)
                 .multilineTextAlignment(.center)
@@ -182,7 +190,16 @@ struct TutorLessonView: View {
         .padding(.bottom, LayRunaTheme.Spacing.md)
     }
     
+    @ViewBuilder
     private var progressBar: some View {
+        if viewModel.brainPlan != nil {
+            brainProgressBar
+        } else {
+            scriptedProgressBar
+        }
+    }
+
+    private var scriptedProgressBar: some View {
         let segmentCount = viewModel.segments.count
         let total = max(segmentCount + 1, 1)
         let step: Int = {
@@ -400,7 +417,11 @@ struct TutorLessonView: View {
                     .lineSpacing(4)
                     .padding(.horizontal, LayRunaTheme.Spacing.md)
 
-                vocabularyRecapList
+                if !viewModel.brainRecap.isEmpty {
+                    brainRecapList
+                } else {
+                    vocabularyRecapList
+                }
             }
             .padding(.top, LayRunaTheme.Spacing.sm)
             .padding(.bottom, LayRunaTheme.Spacing.md)
@@ -580,6 +601,24 @@ struct TutorLessonView: View {
                 EmptyView()
             case .questionCountdown:
                 EmptyView()
+            case .brainIntro:
+                primaryButton("brain.lesson.start".localized) { viewModel.brainContinueFromIntro() }
+            case .brainTeach:
+                primaryButton(
+                    (viewModel.brainStage?.checks.isEmpty ?? true)
+                        ? "tutor.lesson.classroom.next_beat".localized
+                        : "brain.lesson.practice_now".localized
+                ) { viewModel.brainStartChecks() }
+            case .brainReteach:
+                primaryButton("brain.lesson.try_again".localized) { viewModel.brainContinueFromReteach() }
+            case .brainFeedback:
+                primaryButton(
+                    !viewModel.brainWillReteach
+                        ? "tutor.lesson.continue".localized
+                        : "brain.lesson.explain_again".localized
+                ) { viewModel.brainContinueFromFeedback() }
+            case .brainCheck, .brainGrading, .brainReteachLoading:
+                EmptyView()
             }
 
             Button {
@@ -692,5 +731,396 @@ struct TutorLessonView: View {
         } else {
             AmbientBackgroundView(theme: .purple)
         }
+    }
+}
+
+// MARK: - Tutor-brain lesson panels
+
+extension TutorLessonView {
+
+    fileprivate func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(LayRunaTheme.Typography.headline(16))
+                .fontWeight(.bold)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(Capsule().fill(LayRunaTheme.Purple.primary))
+        }
+    }
+
+    fileprivate var brainProgressBar: some View {
+        let total = max(viewModel.brainStageCount, 1)
+        let done: Int = {
+            if viewModel.flowPhase == .vocabularyRecap || viewModel.flowPhase == .finished { return total }
+            if viewModel.flowPhase == .brainIntro { return 0 }
+            return viewModel.brainStageIndex
+        }()
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(viewModel.lessonTitle)
+                .font(LayRunaTheme.Typography.body(14))
+                .fontWeight(.semibold)
+                .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if viewModel.flowPhase.isBrain && viewModel.flowPhase != .brainIntro {
+                Text(viewModel.brainStageProgressText)
+                    .font(LayRunaTheme.Typography.caption(13))
+                    .fontWeight(.medium)
+                    .foregroundColor(LayRunaTheme.Purple.textMuted)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<total, id: \.self) { i in
+                    Capsule()
+                        .fill(i < done ? LayRunaTheme.Purple.success
+                              : (i == done && viewModel.flowPhase.isBrain ? LayRunaTheme.Purple.primary : LayRunaTheme.Purple.surface))
+                        .frame(height: 6)
+                }
+            }
+        }
+    }
+
+    fileprivate func brainCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.md) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(LayRunaTheme.Spacing.lg)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(LayRunaTheme.Purple.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(LayRunaTheme.Purple.primary.opacity(0.1), lineWidth: 1)
+        )
+    }
+
+    fileprivate func brainWorkingPanel(text: String) -> some View {
+        VStack(spacing: LayRunaTheme.Spacing.md) {
+            ProgressView()
+                .tint(LayRunaTheme.Purple.primary)
+            Text(text)
+                .font(LayRunaTheme.Typography.body(15))
+                .foregroundColor(LayRunaTheme.Purple.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, LayRunaTheme.Spacing.xl)
+    }
+
+    /// Intro, stage teaching and re-teaching share one layout.
+    fileprivate var brainTeachPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.md) {
+                brainCard {
+                    if viewModel.flowPhase == .brainReteach {
+                        Label("brain.lesson.another_way".localized, systemImage: "lightbulb.fill")
+                            .font(LayRunaTheme.Typography.caption(13))
+                            .fontWeight(.semibold)
+                            .foregroundColor(LayRunaTheme.Purple.primary)
+                    }
+                    HStack(alignment: .top) {
+                        Text(viewModel.attributedInstruction)
+                            .font(LayRunaTheme.Typography.body(17))
+                            .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                            .lineSpacing(6)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            viewModel.brainReplay()
+                        } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .foregroundColor(LayRunaTheme.Purple.primary)
+                                .frame(width: 36, height: 36)
+                        }
+                        .accessibilityLabel("brain.lesson.replay".localized)
+                    }
+                    if viewModel.flowPhase == .brainReteach, let ex = viewModel.brainReteachExample {
+                        brainPhraseRow(target: ex.target, base: ex.base, note: nil)
+                    }
+                }
+
+                if viewModel.flowPhase == .brainTeach, let stage = viewModel.brainStage {
+                    let phrases = stage.teach.phrases ?? []
+                    if !phrases.isEmpty {
+                        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+                            Text("brain.lesson.key_phrases".localized)
+                                .font(LayRunaTheme.Typography.headline(15))
+                                .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                            ForEach(Array(phrases.enumerated()), id: \.offset) { _, p in
+                                brainPhraseRow(target: p.target, base: p.base, note: p.note)
+                            }
+                        }
+                    }
+                    let extras = stage.teach.extras ?? []
+                    if !extras.isEmpty {
+                        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+                            Text("brain.lesson.extras".localized)
+                                .font(LayRunaTheme.Typography.headline(15))
+                                .foregroundColor(LayRunaTheme.Purple.warning)
+                            ForEach(Array(extras.enumerated()), id: \.offset) { _, p in
+                                brainPhraseRow(target: p.target, base: p.base, note: nil)
+                            }
+                        }
+                    }
+                    if let culture = stage.teach.culture?.trimmingCharacters(in: .whitespacesAndNewlines), !culture.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "globe.europe.africa.fill")
+                                .foregroundColor(LayRunaTheme.Purple.warning)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("brain.lesson.culture_note".localized)
+                                    .font(LayRunaTheme.Typography.caption(12))
+                                    .fontWeight(.bold)
+                                    .foregroundColor(LayRunaTheme.Purple.warning)
+                                Text(culture)
+                                    .font(LayRunaTheme.Typography.body(14))
+                                    .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(LayRunaTheme.Purple.warning.opacity(0.12))
+                        )
+                    }
+                }
+            }
+            .padding(.top, LayRunaTheme.Spacing.sm)
+            .padding(.bottom, LayRunaTheme.Spacing.md)
+        }
+        .scrollIndicators(.visible)
+    }
+
+    fileprivate func brainPhraseRow(target: String, base: String, note: String?) -> some View {
+        Button {
+            viewModel.brainSpeakPhrase(target)
+        } label: {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(target)
+                        .font(LayRunaTheme.Typography.body(16))
+                        .fontWeight(.bold)
+                        .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    Text(base)
+                        .font(LayRunaTheme.Typography.body(14))
+                        .foregroundColor(LayRunaTheme.Purple.textSecondary)
+                        .multilineTextAlignment(.leading)
+                    if let note, !note.isEmpty {
+                        Text(note)
+                            .font(LayRunaTheme.Typography.caption(12))
+                            .foregroundColor(LayRunaTheme.Purple.textMuted)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "speaker.wave.2.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundColor(LayRunaTheme.Purple.primary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LayRunaTheme.Purple.surface)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("brain.lesson.tap_to_hear".localized)
+    }
+
+    fileprivate var brainCheckPanel: some View {
+        ScrollView {
+            if let check = viewModel.brainCurrentCheck {
+                brainCard {
+                    if viewModel.brainStageChecksTotal > 1 {
+                        Text("brain.lesson.check_progress".localized(with: [
+                            "current": "\(min(viewModel.brainStageChecksDone + 1, viewModel.brainStageChecksTotal))",
+                            "total": "\(viewModel.brainStageChecksTotal)"
+                        ]))
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .foregroundColor(LayRunaTheme.Purple.textMuted)
+                    }
+                    Text(check.prompt)
+                        .font(LayRunaTheme.Typography.body(17))
+                        .fontWeight(.semibold)
+                        .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(5)
+
+                    if check.isChoose {
+                        ForEach(Array((check.options ?? []).enumerated()), id: \.offset) { idx, option in
+                            brainOptionButton(index: idx, label: option, check: check)
+                        }
+                    } else {
+                        brainProduceInput(check: check)
+                    }
+
+                    if viewModel.flowPhase == .brainGrading {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(LayRunaTheme.Purple.primary)
+                            Text("brain.lesson.checking".localized)
+                                .font(LayRunaTheme.Typography.body(14))
+                                .foregroundColor(LayRunaTheme.Purple.textSecondary)
+                        }
+                    }
+
+                    if viewModel.flowPhase == .brainFeedback {
+                        brainFeedbackBlock
+                    }
+                }
+                .padding(.top, LayRunaTheme.Spacing.sm)
+                .padding(.bottom, LayRunaTheme.Spacing.md)
+            }
+        }
+        .scrollIndicators(.visible)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    fileprivate func brainOptionButton(index: Int, label: String, check: BrainCheck) -> some View {
+        let locked = viewModel.flowPhase != .brainCheck
+        let selected = viewModel.brainSelectedOption == index
+        let isCorrect = check.correctIndex == index
+        let border: Color = {
+            if locked && viewModel.flowPhase == .brainFeedback {
+                if isCorrect { return LayRunaTheme.Purple.success }
+                if selected { return LayRunaTheme.Purple.error }
+            }
+            return LayRunaTheme.Purple.textMuted.opacity(0.35)
+        }()
+        let bg: Color = {
+            if locked && viewModel.flowPhase == .brainFeedback {
+                if isCorrect { return LayRunaTheme.Purple.success.opacity(0.15) }
+                if selected { return LayRunaTheme.Purple.error.opacity(0.12) }
+            }
+            return LayRunaTheme.Purple.surface.opacity(0.5)
+        }()
+        let letter = index < 26 ? String(UnicodeScalar(65 + index)!) : "\(index + 1)"
+        return Button {
+            viewModel.brainSelectOption(index)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Text(letter)
+                    .font(LayRunaTheme.Typography.caption(12))
+                    .fontWeight(.bold)
+                    .foregroundColor(LayRunaTheme.Purple.textMuted)
+                    .frame(width: 22)
+                Text(label)
+                    .font(LayRunaTheme.Typography.body(16))
+                    .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 14).fill(bg))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(border, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+    }
+
+    fileprivate func brainProduceInput(check: BrainCheck) -> some View {
+        let locked = viewModel.flowPhase != .brainCheck
+        return VStack(alignment: .leading, spacing: 10) {
+            if let hint = check.hint, !hint.isEmpty, viewModel.flowPhase == .brainCheck {
+                Text("brain.lesson.hint".localized(with: ["hint": hint]))
+                    .font(LayRunaTheme.Typography.caption(12))
+                    .foregroundColor(LayRunaTheme.Purple.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                TextField("brain.lesson.type_answer".localized, text: $viewModel.brainTypedAnswer, axis: .vertical)
+                    .font(LayRunaTheme.Typography.body(16))
+                    .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                    .lineLimit(1...4)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(LayRunaTheme.Purple.surface.opacity(0.6)))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(LayRunaTheme.Purple.textMuted.opacity(0.35), lineWidth: 1))
+                    .disabled(locked || viewModel.brainIsRecording)
+                    .submitLabel(.send)
+                    .onSubmit { viewModel.brainSubmitTyped() }
+
+                Button {
+                    viewModel.brainToggleRecording()
+                } label: {
+                    Group {
+                        if viewModel.brainIsTranscribing {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: viewModel.brainIsRecording ? "stop.fill" : "mic.fill")
+                                .font(.system(size: 18, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+                    .background(Circle().fill(viewModel.brainIsRecording ? LayRunaTheme.Purple.error : LayRunaTheme.Purple.primary))
+                }
+                .disabled(locked || viewModel.brainIsTranscribing)
+                .accessibilityLabel(viewModel.brainIsRecording ? "cafe.stop".localized : "cafe.tap_to_speak".localized)
+            }
+            if viewModel.flowPhase == .brainCheck {
+                Button {
+                    viewModel.brainSubmitTyped()
+                } label: {
+                    Text("brain.lesson.check_answer".localized)
+                        .font(LayRunaTheme.Typography.body(15))
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(Capsule().fill(LayRunaTheme.Purple.primary))
+                }
+                .disabled(viewModel.brainTypedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(viewModel.brainTypedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+            }
+        }
+    }
+
+    fileprivate var brainFeedbackBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let ok = viewModel.brainAnswerCorrect {
+                Label(
+                    ok ? "tutor.lesson.classroom.correct_label".localized : "tutor.lesson.classroom.incorrect_label".localized,
+                    systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill"
+                )
+                .font(LayRunaTheme.Typography.body(15))
+                .foregroundColor(ok ? LayRunaTheme.Purple.success : LayRunaTheme.Purple.error)
+            }
+            if !viewModel.brainCorrectAnswer.isEmpty {
+                Text("brain.lesson.correct_answer".localized(with: ["answer": viewModel.brainCorrectAnswer]))
+                    .font(LayRunaTheme.Typography.body(15))
+                    .fontWeight(.semibold)
+                    .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !viewModel.brainFeedbackText.isEmpty {
+                Text(viewModel.brainFeedbackText)
+                    .font(LayRunaTheme.Typography.body(15))
+                    .foregroundColor(LayRunaTheme.Purple.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    fileprivate var brainRecapList: some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+            Text("brain.lesson.recap_heading".localized)
+                .font(LayRunaTheme.Typography.headline(16))
+                .foregroundColor(LayRunaTheme.Purple.textPrimary)
+            ForEach(Array(viewModel.brainRecap.enumerated()), id: \.offset) { _, pair in
+                brainPhraseRow(target: pair.target, base: pair.base, note: nil)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, LayRunaTheme.Spacing.md)
     }
 }

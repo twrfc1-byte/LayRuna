@@ -419,7 +419,7 @@ struct ProgressDashboardView: View {
                 Image(systemName: "chart.line.uptrend.xyaxis.circle")
                     .foregroundColor(.indigo)
                     .font(.title2)
-                Text("Radar Chart")
+                Text("progress.radar_chart".localized)
                     .font(.headline)
                 Spacer()
             }

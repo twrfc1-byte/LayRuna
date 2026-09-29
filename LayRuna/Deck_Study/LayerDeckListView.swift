@@ -21,6 +21,8 @@ struct LayerDeckListView: View {
     @State private var myDecks: [DeckDisplayModel] = []
     @State private var isLoadingMyDecks = false
     @State private var isLoadingLayer = false  // FIXED: Loading state for deck entry
+    /// Lesson → Deck → Café: a layer whose deck is still locked opens its lesson first.
+    @State private var lessonLayer: Layer?
     
     // 🔥 NEW: Error handling states
     @State private var showErrorAlert = false
@@ -145,6 +147,19 @@ struct LayerDeckListView: View {
                 .background(LayRunaTheme.Purple.background.ignoresSafeArea())
             }
         }
+        .fullScreenCover(item: $lessonLayer) { layer in
+            ClassroomLessonSheet(
+                layer: layer,
+                onContinue: { lessonLayer = nil },
+                onPracticeVocabulary: {
+                    lessonLayer = nil
+                    // Lesson done → the deck is open now.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        selectLayer(layer)
+                    }
+                }
+            )
+        }
         // 🔥 NEW: Error alert when deck loading fails
         .alert("deck.error_loading_title".localized, isPresented: $showErrorAlert) {
             Button("alerts.ok".localized, role: .cancel) {
@@ -158,6 +173,13 @@ struct LayerDeckListView: View {
     // MARK: - FIXED: Safe layer selection
     
     private func selectLayer(_ layer: Layer) {
+        // Lock order Lesson → Deck → Café: the deck opens after the layer's lesson
+        // (grandfathered when already started or covered by placement).
+        if LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevelCode),
+           !LayerUnlockHelper.isDeckOpen(layer, placementLevelCode: placementLevelCode) {
+            lessonLayer = layer
+            return
+        }
         isLoadingLayer = true
         print("🎯 User tapped layer: \(layer.code) - \(layer.name)")
         
@@ -644,7 +666,7 @@ struct LayerGroupSection: View {
                             .fontWeight(.bold)
                             .foregroundColor(LayRunaTheme.Purple.textPrimary)
                         
-                        Text("\(group.layers.count) layers • \(group.totalCards) cards")
+                        Text("decks.layers_count".localized(with: ["count": "\(group.layers.count)"]) + " • " + "decks.cards_count".localized(with: ["count": "\(group.totalCards)"]))
                             .font(LayRunaTheme.Typography.caption(12))
                             .foregroundColor(LayRunaTheme.Purple.textSecondary)
                     }
@@ -724,61 +746,18 @@ struct LayerGroupSection: View {
     }
     
     private func isLayerUnlocked(_ layer: Layer) -> Bool {
-        // First layer of first group is always unlocked
-        if layer.code == "1a" { return true }
-
-        // Already studied to 90%+ → always unlocked (never lock a user out of completed content,
-        // even if placement is stale/lost). Cloud progress is restored into these keys on load.
-        if layerProgress(for: layer) >= 0.9 { return true }
-
-        // Check placement level - layers at or below placement are unlocked
-        let placementNum = placementLevelCode.replacingOccurrences(of: "L", with: "").replacingOccurrences(of: "l", with: "")
-        if let placementIndex = Int(placementNum.first?.description ?? "0") {
-            let layerIndex = Int(layer.code.first?.description ?? "0") ?? 0
-            if layerIndex <= placementIndex { return true }
-        }
-        
-        // FIXED: Check if previous layer has BOTH study AND café completed
-        // This ensures the flow: Study 90% → Lesson complete → Café complete → Next Layer
-        if let previousLayer = getPreviousLayer(for: layer) {
-            let prevProgress = layerProgress(for: previousLayer)
-            let prevLessonComplete = LocalProgressStore.lessonCompleted(previousLayer.code)
-            let prevCafeComplete = CafeLockHelper.isCafeCompleted(for: previousLayer.code)
-            
-            let isUnlocked = prevProgress >= 0.9 && prevLessonComplete && prevCafeComplete
-            
-            if !isUnlocked && prevProgress >= 0.9 && !prevLessonComplete {
-                print("🔒 Layer \(layer.code) locked: \(previousLayer.code) lesson not completed")
-            } else if !isUnlocked && prevProgress >= 0.9 && !prevCafeComplete {
-                print("🔒 Layer \(layer.code) locked: \(previousLayer.code) café not completed")
-            }
-            
-            return isUnlocked
-        }
-        
-        return false
+        LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevelCode)
     }
-    
-    /// Get the reason why a layer is locked (for UI display)
+
+    /// Why the layer (or its deck) is locked, for UI display. Lesson → Deck → Café.
     func lockReason(for layer: Layer) -> String? {
-        if isLayerUnlocked(layer) { return nil }
-        
-        if let previousLayer = getPreviousLayer(for: layer) {
-            let prevProgress = layerProgress(for: previousLayer)
-            let prevLessonComplete = LocalProgressStore.lessonCompleted(previousLayer.code)
-            let prevCafeComplete = CafeLockHelper.isCafeCompleted(for: previousLayer.code)
-            let code = previousLayer.code.uppercased()
-            
-            if prevProgress < 0.9 {
-                return "layer.lock.study_first".localized(with: ["layer": code])
-            } else if !prevLessonComplete {
-                return "classroom.review_lesson".localized
-            } else if !prevCafeComplete {
-                return "layer.lock.cafe_first".localized(with: ["layer": code])
-            }
+        if let reason = LayerUnlockHelper.lockReason(for: layer, placementLevelCode: placementLevelCode) {
+            return reason
         }
-        
-        return "decks.complete_previous_layer".localized
+        if !LayerUnlockHelper.isDeckOpen(layer, placementLevelCode: placementLevelCode) {
+            return "layer.lock.lesson_this".localized
+        }
+        return nil
     }
     
     private func getPreviousLayer(for layer: Layer) -> Layer? {
@@ -789,46 +768,101 @@ struct LayerGroupSection: View {
     }
 }
 
-// MARK: - Layer unlock helper (shared for completion screen)
+// MARK: - Layer unlock helper (shared: Decks, Classroom, Café, completion screen)
+//
+// Lock order (CONTRACT "Lock order", same as the web app's rules.ts):
+// - Within a layer: Lesson → Deck → Café.
+//   · The deck opens once the layer's lesson is complete (grandfathered when the deck was already
+//     started, i.e. progress > 0, or when placement covers the layer).
+//   · The Café opens once the deck reaches 90%.
+// - The next layer unlocks when all three are done for the previous layer, unless placement unlocks it.
+// - Safety net: a layer studied to 90%+ always stays unlocked.
 enum LayerUnlockHelper {
     static func layerProgress(for layer: Layer) -> Double {
-        UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)")
+        layerProgress(code: layer.code)
     }
-    
-    static func isLayerUnlocked(_ layer: Layer, placementLevelCode: String = "L0") -> Bool {
-        if layer.code == "1a" { return true }
-        // A layer the user has already studied to 90%+ stays unlocked forever — you can never be
-        // locked out of content you've completed. This is the safety net for stale/lost placement
-        // (e.g. user_progress.placement_level reset to "1a" after a reinstall): cloud progress is
-        // restored into these keys on load, so completed layers self-heal regardless of placement.
-        let ownProgress = max(
-            UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)"),
-            UserDefaults.standard.double(forKey: "layer_progress_\(layer.code.lowercased())")
+
+    static func layerProgress(code: String) -> Double {
+        max(
+            UserDefaults.standard.double(forKey: "layer_progress_\(code)"),
+            UserDefaults.standard.double(forKey: "layer_progress_\(code.lowercased())")
         )
-        if ownProgress >= 0.9 { return true }
+    }
+
+    static func previousLayer(for layer: Layer) -> Layer? {
+        let allLayers = LayerMethodCurriculum.allLayersSorted
+        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layer.code }),
+              currentIndex > 0 else { return nil }
+        return allLayers[currentIndex - 1]
+    }
+
+    /// Placement covers this layer (the learner tested out of it). Rules unchanged:
+    /// layer-code placements (1a, 2a, 4a, 7a, 10a; CEFR a1…c1 mapped) unlock everything up to that layer;
+    /// numeric placements (L0…L5) unlock layers whose leading number is ≤ the level.
+    static func placementUnlocks(_ layer: Layer, placementLevelCode: String) -> Bool {
         var code = placementLevelCode.trimmingCharacters(in: .whitespaces).lowercased()
-        // Normalize CEFR raw from cloud (a1, a2, b1, b2, c1) to layer code
         let cefrToLayer: [String: String] = ["a1": "1a", "a2": "2a", "b1": "4a", "b2": "7a", "c1": "10a"]
         if let layerCode = cefrToLayer[code] { code = layerCode }
         let allLayers = LayerMethodCurriculum.allLayersSorted
         if ["1a", "2a", "4a", "7a", "10a"].contains(code),
            let placementIndex = allLayers.firstIndex(where: { $0.code == code }),
            let layerIndex = allLayers.firstIndex(where: { $0.code == layer.code }) {
-            if layerIndex <= placementIndex { return true }
-        } else {
-            let placementNum = code.replacingOccurrences(of: "L", with: "")
-            if let placementIdx = Int(placementNum.first?.description ?? "0") {
-                let layerIdx = Int(layer.code.first?.description ?? "0") ?? 0
-                if layerIdx <= placementIdx { return true }
-            }
+            return layerIndex <= placementIndex
         }
-        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layer.code }),
-              currentIndex > 0 else { return false }
-        let previousLayer = allLayers[currentIndex - 1]
+        let placementNum = code.hasPrefix("l") ? String(code.dropFirst()) : code
+        if let placementIdx = Int(placementNum.first?.description ?? "0") {
+            let layerIdx = Int(layer.code.first?.description ?? "0") ?? 0
+            return layerIdx <= placementIdx
+        }
+        return false
+    }
+
+    /// The layer itself is reachable (next-layer rule).
+    static func isLayerUnlocked(_ layer: Layer, placementLevelCode: String = "L0") -> Bool {
+        if layer.code == "1a" { return true }
+        // A layer the user has already studied to 90%+ stays unlocked forever — you can never be
+        // locked out of content you've completed. This is the safety net for stale/lost placement
+        // (e.g. user_progress.placement_level reset to "1a" after a reinstall): cloud progress is
+        // restored into these keys on load, so completed layers self-heal regardless of placement.
+        if layerProgress(code: layer.code) >= 0.9 { return true }
+        if placementUnlocks(layer, placementLevelCode: placementLevelCode) { return true }
+        guard let previousLayer = previousLayer(for: layer) else { return false }
         let prevProgress = layerProgress(for: previousLayer)
         let prevLessonComplete = LocalProgressStore.lessonCompleted(previousLayer.code)
         let prevCafeComplete = CafeLockHelper.isCafeCompleted(for: previousLayer.code)
         return prevProgress >= 0.9 && prevLessonComplete && prevCafeComplete
+    }
+
+    /// Within an unlocked layer: the deck opens once its lesson is done (grandfathered when started or placed).
+    static func isDeckOpen(_ layer: Layer, placementLevelCode: String = "L0") -> Bool {
+        guard isLayerUnlocked(layer, placementLevelCode: placementLevelCode) else { return false }
+        return LocalProgressStore.lessonCompleted(layer.code)
+            || layerProgress(for: layer) > 0
+            || placementUnlocks(layer, placementLevelCode: placementLevelCode)
+    }
+
+    /// Within a layer: the Café opens once the deck reaches 90%.
+    static func isCafeOpen(layerCode: String) -> Bool {
+        layerProgress(code: layerCode) >= 0.9
+    }
+
+    /// Localized reason the layer itself is locked (nil when unlocked). Order: lesson → deck → café.
+    static func lockReason(for layer: Layer, placementLevelCode: String = "L0") -> String? {
+        if isLayerUnlocked(layer, placementLevelCode: placementLevelCode) { return nil }
+        guard let previousLayer = previousLayer(for: layer) else {
+            return "decks.complete_previous_layer".localized
+        }
+        let code = previousLayer.code.uppercased()
+        if !LocalProgressStore.lessonCompleted(previousLayer.code) {
+            return "layer.lock.lesson_first".localized(with: ["layer": code])
+        }
+        if layerProgress(for: previousLayer) < 0.9 {
+            return "layer.lock.study_first".localized(with: ["layer": code])
+        }
+        if !CafeLockHelper.isCafeCompleted(for: previousLayer.code) {
+            return "layer.lock.cafe_first".localized(with: ["layer": code])
+        }
+        return "decks.complete_previous_layer".localized
     }
 }
 
@@ -870,6 +904,8 @@ struct LayerRowView: View {
     
     private var isCompleted: Bool { progress >= 0.9 }
     private var cafeCompleted: Bool { CafeLockHelper.isCafeCompleted(for: layer.code) }
+    /// Layer reachable but its deck opens after the lesson (Lesson → Deck → Café); tapping opens the lesson.
+    private var needsLesson: Bool { isUnlocked && lockReason != nil }
     
     var body: some View {
         Button(action: {
@@ -896,10 +932,10 @@ struct LayerRowView: View {
                         .foregroundColor(isUnlocked ? LayRunaTheme.Purple.textPrimary : LayRunaTheme.Purple.textMuted)
                     
                     // Show lock reason OR card count
-                    if let reason = lockReason, !isUnlocked {
+                    if let reason = lockReason {
                         Text(reason)
                             .font(LayRunaTheme.Typography.caption(12))
-                            .foregroundColor(LayRunaTheme.Purple.warning.opacity(0.8))
+                            .foregroundColor(needsLesson ? LayRunaTheme.Purple.primary : LayRunaTheme.Purple.warning.opacity(0.8))
                     } else {
                         HStack(spacing: 4) {
                             Text("decks.cards_count".localized(with: ["count": "\(layer.cardCount)"]))
@@ -919,7 +955,11 @@ struct LayerRowView: View {
                 Spacer()
                 
                 // Progress or lock
-                if isUnlocked {
+                if needsLesson {
+                    Image(systemName: "graduationcap.fill")
+                        .font(LayRunaTheme.Typography.title(20))
+                        .foregroundColor(LayRunaTheme.Purple.primary)
+                } else if isUnlocked {
                     if isCompleted && cafeCompleted {
                         // Fully done - study + café
                         Image(systemName: "checkmark.circle.fill")
@@ -1023,7 +1063,7 @@ struct MyDeckCard: View {
                 
                 // Stats
                 HStack(spacing: 4) {
-                    Text("\(deck.totalCards) cards")
+                    Text("decks.cards_count".localized(with: ["count": "\(deck.totalCards)"]))
                         .font(LayRunaTheme.Typography.caption(12))
                         .foregroundColor(LayRunaTheme.Purple.textSecondary)
                     

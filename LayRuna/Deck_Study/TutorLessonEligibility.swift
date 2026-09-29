@@ -38,11 +38,17 @@ enum TutorLessonEligibility {
         LayerMethodCurriculum.allLayersSorted.first?.code.lowercased()
     }
     
-    /// Post-layer tutor audio: Plus/Pro always; free only on the first curriculum layer.
+    /// Post-layer tutor audio: Plus/Pro always; free members get every Layer 1 lesson (1a, 1b, 1c).
     static func isPostLayerSubscriptionAllowed(for layer: Layer) -> Bool {
         if UserSession.shared.canAccess(.premiumContent) { return true }
-        guard let first = firstCurriculumLayerCode() else { return false }
-        return layer.code.lowercased() == first
+        return isFreeLessonLayer(layer.code)
+    }
+
+    /// Free Classroom lessons: the layer's leading number is 1 ("1a"/"1b"/"1c"; NOT "10a"…"13a").
+    /// The paywall (premiumContent) starts at 2a.
+    static func isFreeLessonLayer(_ code: String) -> Bool {
+        let digits = code.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }
+        return Int(digits) == 1
     }
     
     static func isCurriculumLayer(_ layer: Layer) -> Bool {
@@ -89,6 +95,9 @@ enum TutorLessonEligibility {
         let L = layerWithVocabulary(layer)
         if L.flashcards.isEmpty { return false }
         guard sessionScore >= 90 else { return false }
+        // Lesson → Deck → Café: the lesson normally comes before the deck, so don't repeat it
+        // after the deck when it's already done (grandfathered decks still get it here).
+        if LocalProgressStore.lessonCompleted(layer.code) { return false }
         // Always show post-layer lesson after a passing run so flow stays consistent:
         // complete deck -> lesson -> cafe practice.
         return true

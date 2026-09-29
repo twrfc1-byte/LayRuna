@@ -765,11 +765,11 @@ struct WeeklyProgressSheet: View {
                         
                         // Stats
                         VStack(spacing: 16) {
-                            StatRow(icon: "character.book.closed.fill", label: "Words studied this week", value: "\(viewModel.wordsLearnedThisWeek)", color: .purple)
-                            StatRow(icon: "target", label: "Weekly target", value: "\(viewModel.currentPace.weeklyVocabTarget) words", color: .blue)
-                            StatRow(icon: "gamecontroller.fill", label: "Games played", value: "\(viewModel.gamesPlayedThisWeek)", color: .orange)
-                            StatRow(icon: "cup.and.saucer.fill", label: "Café sessions", value: "\(viewModel.cafeSessionsThisWeek)", color: .cyan)
-                            StatRow(icon: "flame.fill", label: "Current streak", value: "\(viewModel.currentStreak) days", color: .red)
+                            StatRow(icon: "character.book.closed.fill", label: "goals.stat.words_this_week".localized, value: "\(viewModel.wordsLearnedThisWeek)", color: .purple)
+                            StatRow(icon: "target", label: "goals.stat.weekly_target".localized, value: "goals.stat.words_count".localized(with: ["count": "\(viewModel.currentPace.weeklyVocabTarget)"]), color: .blue)
+                            StatRow(icon: "gamecontroller.fill", label: "goals.stat.games_played".localized, value: "\(viewModel.gamesPlayedThisWeek)", color: .orange)
+                            StatRow(icon: "cup.and.saucer.fill", label: "goals.stat.cafe_sessions".localized, value: "\(viewModel.cafeSessionsThisWeek)", color: .cyan)
+                            StatRow(icon: "flame.fill", label: "goals.stat.current_streak".localized, value: "stats.days_count".localized(with: ["count": "\(viewModel.currentStreak)"]), color: .red)
                         }
                         .padding()
                         .background(LayRunaTheme.Purple.surface.opacity(0.8))
@@ -1082,6 +1082,7 @@ class GoalStationViewModel: ObservableObject {
     func setPace(_ pace: LearningPace) {
         currentPace = pace
         UserDefaults.standard.set(pace.rawValue, forKey: "goal_station_pace")
+        Task { await LayRunaAuthService.shared.saveStudyPreferences(learningPace: pace.rawValue) }
         todaysTasks = pace.dailyTasks
         
         // Update rest days based on pace

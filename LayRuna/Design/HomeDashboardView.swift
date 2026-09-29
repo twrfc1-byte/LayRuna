@@ -109,10 +109,31 @@ struct HomeDashboardView: View {
             await viewModel.refresh()
         }
         .fullScreenCover(item: $selectedLayer) { layer in
-            LayerStudyView(layer: layer) {
-                selectedLayer = nil
-                LearningProfileService.shared.refresh()
-                Task { await viewModel.refresh() }
+            if LayerUnlockHelper.isDeckOpen(layer, placementLevelCode: UserDefaults.standard.string(forKey: "placementLevelCode") ?? "L0") {
+                LayerStudyView(layer: layer) {
+                    selectedLayer = nil
+                    LearningProfileService.shared.refresh()
+                    Task { await viewModel.refresh() }
+                }
+            } else {
+                // Lesson → Deck → Café: the deck opens once this layer's lesson is complete.
+                ClassroomLessonSheet(
+                    layer: layer,
+                    onContinue: {
+                        selectedLayer = nil
+                        LearningProfileService.shared.refresh()
+                        Task { await viewModel.refresh() }
+                    },
+                    onPracticeVocabulary: {
+                        selectedLayer = nil
+                        NotificationCenter.default.post(name: .switchToDecksTab, object: nil)
+                        NotificationCenter.default.post(
+                            name: .openCurriculumLayerInDecks,
+                            object: nil,
+                            userInfo: ["layerCode": layer.code]
+                        )
+                    }
+                )
             }
         }
         .fullScreenCover(isPresented: $viewModel.showCafe) {
@@ -601,7 +622,8 @@ class HomeDashboardViewModel: ObservableObject {
         let defaults = UserDefaults.standard
         
         // Load current pace
-        let paceRaw = defaults.string(forKey: "LayRuna_learning_pace") ?? "explorer"
+        // Same key GoalStationView writes (was "LayRuna_learning_pace", which nothing wrote).
+        let paceRaw = defaults.string(forKey: "goal_station_pace") ?? defaults.string(forKey: "LayRuna_learning_pace") ?? "explorer"
         currentPace = LearningPace(rawValue: paceRaw) ?? .casual
         
         // 🔥 FIX: Read from LearningTracker singleton (the source of truth)
@@ -958,7 +980,7 @@ struct AIDeckGeneratorSheet: View {
                             .font(LayRunaTheme.Typography.caption(12))
                             .foregroundColor(LayRunaTheme.Purple.textMuted)
                         
-                        TextField("e.g., Ordering coffee at a café", text: $topic)
+                        TextField("home.topic_placeholder".localized, text: $topic)
                             .textFieldStyle(.plain)
                             .font(LayRunaTheme.Typography.body(16))
                             .foregroundColor(LayRunaTheme.Purple.textPrimary)

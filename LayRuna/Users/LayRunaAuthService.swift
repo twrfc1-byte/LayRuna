@@ -100,6 +100,8 @@ private struct ProfileWithPlacement: Codable {
     let baseLanguageName: String?
     let subscriptionTier: String?
     let subscriptionExpiresAt: String?
+    let tutorPersonalityId: String?
+    let learningPace: String?
 
     enum CodingKeys: String, CodingKey {
         case hasCompletedPlacement = "has_completed_placement"
@@ -110,6 +112,8 @@ private struct ProfileWithPlacement: Codable {
         case baseLanguageName = "base_language_name"
         case subscriptionTier = "subscription_tier"
         case subscriptionExpiresAt = "subscription_expires_at"
+        case tutorPersonalityId = "tutor_personality_id"
+        case learningPace = "learning_pace"
     }
 }
 
@@ -442,7 +446,7 @@ final class LayRunaAuthService: ObservableObject {
         do {
             let response: [ProfileWithPlacement] = try await supabase
                 .from("profiles")
-                .select("has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name, subscription_tier, subscription_expires_at")
+                .select("has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name, subscription_tier, subscription_expires_at, tutor_personality_id, learning_pace")
                 .eq("id", value: userId.uuidString)
                 .execute()
                 .value
@@ -457,6 +461,18 @@ final class LayRunaAuthService: ObservableObject {
                         UserSession.shared.subscriptionManager.applyServerTier(serverTier, expiresAt: expiry)
                     }
                     print("✅ Server membership tier applied: \(serverTier.rawValue)")
+                }
+
+                // Restore tutor + pace chosen on another device (web or another iPhone).
+                if let tutorId = profile.tutorPersonalityId {
+                    await MainActor.run {
+                        UserSession.shared.setActiveTutor(byId: tutorId, syncToCloud: false)
+                    }
+                }
+                if let pace = profile.learningPace {
+                    await MainActor.run {
+                        UserDefaults.standard.set(pace, forKey: "goal_station_pace")
+                    }
                 }
 
                 // Restore placement completion status
@@ -685,6 +701,25 @@ final class LayRunaAuthService: ObservableObject {
         }
     }
     
+    /// Save the chosen tutor and/or Goal Station pace so other devices (and the web app) use them.
+    func saveStudyPreferences(tutorPersonalityId: String? = nil, learningPace: String? = nil) async {
+        guard let userId = authState.user?.id else { return }
+        var updateData: [String: AnyEncodable] = ["updated_at": AnyEncodable(ISO8601DateFormatter().string(from: Date()))]
+        if let tutorPersonalityId { updateData["tutor_personality_id"] = AnyEncodable(tutorPersonalityId) }
+        if let learningPace { updateData["learning_pace"] = AnyEncodable(learningPace) }
+        guard updateData.count > 1 else { return }
+        do {
+            try await supabase
+                .from("profiles")
+                .update(updateData)
+                .eq("id", value: userId.uuidString)
+                .execute()
+            print("☁️ Study preferences synced: tutor=\(tutorPersonalityId ?? "-") pace=\(learningPace ?? "-")")
+        } catch {
+            print("⚠️ Failed to sync study preferences: \(error)")
+        }
+    }
+
     /// Parse a Postgres timestamptz string (e.g. "2026-07-26T12:00:00+00:00" or with fractional
     /// seconds) into a Date. Returns nil if unparseable.
     static func parseISODate(_ raw: String) -> Date? {

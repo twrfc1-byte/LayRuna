@@ -175,7 +175,7 @@ struct PlacementAssessmentView: View {
     private func questionContent(_ q: PlacementQuestion) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LayRunaDesignSystem.spacingMD) {
-                Text("Q\(viewModel.currentIndex + 1)/20 · \(q.level.rawValue)")
+                Text("placement.question_progress".localized(with: ["current": "\(viewModel.currentIndex + 1)", "total": "20", "level": q.level.rawValue]))
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(q.level.accentColor)
 

@@ -23,14 +23,14 @@ struct TutorMemoryViewerView: View {
                         .foregroundColor(.secondary)
                 } header: { Text("settings.tutor_memory".localized) }
                 
-                Section("Tutor Memory View – Basic") {
-                    row("Name", memory.studentName)
-                    row("Occupation", memory.occupation)
-                    row("Location", memory.location)
-                    row("Family", memory.familyInfo)
+                Section("memory.section_basics".localized) {
+                    row("memory.name".localized, memory.studentName)
+                    row("memory.occupation".localized, memory.occupation)
+                    row("memory.location".localized, memory.location)
+                    row("memory.family".localized, memory.familyInfo)
                 }
                 
-                Section("Interests") {
+                Section("memory.interests".localized) {
                     if memory.interests.isEmpty {
                         Text("—").foregroundColor(.secondary)
                     } else {
@@ -38,7 +38,7 @@ struct TutorMemoryViewerView: View {
                     }
                 }
                 
-                Section("Learning Goals") {
+                Section("memory.learning_goals".localized) {
                     if memory.learningGoals.isEmpty {
                         Text("—").foregroundColor(.secondary)
                     } else {
@@ -46,32 +46,32 @@ struct TutorMemoryViewerView: View {
                     }
                 }
                 
-                Section("Weak / Strong Areas") {
+                Section("memory.weak_strong".localized) {
                     if !memory.weakAreas.isEmpty {
-                        LabeledContent("Weak", value: memory.weakAreas.joined(separator: ", "))
+                        LabeledContent("memory.weak".localized, value: memory.weakAreas.joined(separator: ", "))
                     }
                     if !memory.strongAreas.isEmpty {
-                        LabeledContent("Strong", value: memory.strongAreas.joined(separator: ", "))
+                        LabeledContent("memory.strong".localized, value: memory.strongAreas.joined(separator: ", "))
                     }
                     if memory.weakAreas.isEmpty && memory.strongAreas.isEmpty {
                         Text("—").foregroundColor(.secondary)
                     }
                 }
                 
-                Section("Session") {
-                    LabeledContent("Sessions", value: "\(memory.sessionCount)")
+                Section("memory.session".localized) {
+                    LabeledContent("memory.sessions".localized, value: "\(memory.sessionCount)")
                     if let date = memory.lastSessionDate {
-                        LabeledContent("Last session", value: date.formatted(date: .abbreviated, time: .omitted))
+                        LabeledContent("memory.last_session".localized, value: date.formatted(date: .abbreviated, time: .omitted))
                     }
                     if let summary = memory.lastSessionSummary, !summary.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Last summary").font(.caption).foregroundColor(.secondary)
+                            Text("memory.last_summary".localized).font(.caption).foregroundColor(.secondary)
                             Text(summary).font(.body)
                         }
                     }
                 }
                 
-                Section("Personal Notes (mood, hints)") {
+                Section("memory.personal_notes".localized) {
                     if memory.personalNotes.isEmpty {
                         Text("—").foregroundColor(.secondary)
                     } else {
@@ -81,13 +81,13 @@ struct TutorMemoryViewerView: View {
                     }
                 }
                 
-                Section("Topics & Highlights") {
+                Section("memory.topics_highlights".localized) {
                     if !memory.preferredTopics.isEmpty {
                         Text(memory.preferredTopics.joined(separator: ", "))
                     }
                     if !memory.conversationHighlights.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Highlights").font(.caption).foregroundColor(.secondary)
+                            Text("report.highlights".localized).font(.caption).foregroundColor(.secondary)
                             ForEach(memory.conversationHighlights.prefix(5), id: \.self) { Text($0) }
                         }
                     }

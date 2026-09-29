@@ -4,51 +4,42 @@
   "tutorial.feature.flashcards": "Flashcard",
   "tutorial.feature.conversation": "Conversazione",
   "tutorial.feature.progress": "Progresso",
-
   "tutorial.flashcards.step": "FLASHCARD",
   "tutorial.flashcards.title": "Impara il vocabolario con flashcard intelligenti",
   "tutorial.flashcards.hint": "Tocca la card per girarla",
   "tutorial.flashcards.instruction": "Vedrai la frase nella tua lingua e dovrai ricordare la traduzione in {language}. Tocca per verificare la tua risposta!",
   "tutorial.flashcards.speak_hint": "Pronuncia la parola ad alta voce",
   "tutorial.flashcards.speak_instruction": "Esercitati nella pronuncia dicendo ogni parola. La nostra IA ti darà feedback istantaneo!",
-
   "tutorial.speak.step": "PARLA",
   "tutorial.speak.title": "Esercita la tua pronuncia",
   "tutorial.speak.hint": "Tocca il microfono per parlare",
   "tutorial.speak.instruction": "Quando vedi il microfono, toccalo e pronuncia la parola. La nostra IA ascolta e valuta la tua pronuncia!",
-
   "tutorial.cafe.step": "CONVERSAZIONE",
   "tutorial.cafe.title": "Esercitati con tutor IA",
-  "tutorial.cafe.instruction": "Fai conversazioni reali con i nostri tutor IA. Ti aiuteranno a usare il nuovo vocabolario in modo naturale mentre parlate di argomenti che ti piacciono.",
+  "tutorial.cafe.instruction": "Fai conversazioni reali con i nostri tutor IA. Ti aiuteranno a usare il nuovo vocabolario in modo naturale mentre parli di argomenti che ti piacciono.",
   "tutorial.cafe.hint": "Incontra i tuoi tutor personali",
-
   "tutorial.games.step": "GIOCHI",
   "tutorial.games.title": "Impara giocando",
   "tutorial.games.instruction": "Mettiti alla prova con giochi divertenti che rafforzano ciò che hai imparato. Competi con te stesso e segui i tuoi punteggi migliori!",
   "tutorial.games.hint": "Gioca per imparare più velocemente",
-
   "tutorial.progress.step": "PROGRESSO",
   "tutorial.progress.title": "Segui il tuo viaggio",
   "tutorial.progress.instruction": "Guarda le tue competenze crescere con un monitoraggio dettagliato. Stabilisci obiettivi, costruisci serie e vedi quanto sei arrivato lontano!",
   "tutorial.progress.hint": "Vedi il tuo miglioramento",
-
   "tutorial.ready.title": "Tutto pronto!",
   "tutorial.ready.subtitle": "Iniziamo il tuo viaggio con {language}",
   "tutorial.ready.button": "Inizia a imparare",
-
   "tutorial.button.continue": "Continua",
   "tutorial.button.skip": "Salta",
   "tutorial.button.get_started": "Inizia",
   "tutorial.button.next": "Avanti",
   "tutorial.button.back": "Indietro",
-
   "onboarding.select_base.title": "Quale lingua parli?",
   "onboarding.select_base.subtitle": "Questa è la lingua che useremo per insegnarti",
   "onboarding.select_target.title": "Cosa vuoi imparare?",
   "onboarding.select_target.subtitle": "Scegli la lingua che vuoi padroneggiare",
   "onboarding.tutor.title": "Scegli il tuo tutor",
   "onboarding.tutor.subtitle": "Seleziona una personalità che si adatti al tuo stile di apprendimento",
-
   "assessment.title": "Test di livello rapido",
   "assessment.subtitle": "Troviamo il livello giusto per te",
   "assessment.question_count": "Domanda {current} di {total}",

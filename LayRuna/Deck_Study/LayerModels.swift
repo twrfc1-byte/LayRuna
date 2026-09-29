@@ -247,6 +247,14 @@ enum LayerMethodCurriculum {
     
     // MARK: - Layer Groups Definition
     
+    /// Group descriptions that only make sense for Spanish ("por vs para", English–Spanish cognates).
+    private static var isSpanishTarget: Bool {
+        let d = UserDefaults.standard
+        let code = d.string(forKey: "targetLanguageDbCode").flatMap { $0.isEmpty ? nil : $0 }
+            ?? d.string(forKey: "targetLanguageCode") ?? "es"
+        return code.lowercased().hasPrefix("es")
+    }
+
     static let groups: [LayerGroup] = [
         LayerGroup(
             id: "beginner",
@@ -298,56 +306,56 @@ enum LayerMethodCurriculum {
         ),
         LayerGroup(
             id: "past-tense",
-            name: "Past Tense",
-            description: "Present perfect and past participles",
+            name: "groups.past_tense".localized,
+            description: "groups.past_tense_desc".localized,
             layerCodes: ["7a", "7b", "7c", "7d", "7e", "7f"],
             color: "#FF5722",
             icon: "clock.arrow.circlepath"
         ),
         LayerGroup(
             id: "negatives",
-            name: "Negatives & Verbs",
-            description: "Negative sentences and verb mastery",
+            name: "groups.negatives".localized,
+            description: "groups.negatives_desc".localized,
             layerCodes: ["8a", "8b", "8c", "8d", "8e", "8f", "8g", "8h", "8i", "8j", "8k", "8l", "8m"],
             color: "#E91E63",
             icon: "xmark.circle.fill"
         ),
         LayerGroup(
             id: "conjugations",
-            name: "All Conjugations",
-            description: "We/They/You guys forms",
+            name: "groups.conjugations".localized,
+            description: "groups.conjugations_desc".localized,
             layerCodes: ["9a", "9b", "9c", "9d", "9e", "9f", "9g", "9h"],
             color: "#9C27B0",
             icon: "person.3.fill"
         ),
         LayerGroup(
             id: "time",
-            name: "Time",
-            description: "Telling time and schedules",
+            name: "groups.time".localized,
+            description: "groups.time_desc".localized,
             layerCodes: ["10a", "10b", "10c", "10d", "10e", "10f", "10g", "10h", "10i"],
             color: "#673AB7",
             icon: "clock.fill"
         ),
         LayerGroup(
             id: "counting",
-            name: "Numbers & Counting",
-            description: "From 1 to 1 trillion, prices, and years",
+            name: "groups.counting".localized,
+            description: "groups.counting_desc".localized,
             layerCodes: ["11a", "11b", "11c", "11d", "11e", "11f", "11g", "11h", "11i", "11j", "11k", "11l", "11m", "11n", "11o", "11p", "11q", "11r", "11s"],
             color: "#3F51B5",
             icon: "number.circle.fill"
         ),
         LayerGroup(
             id: "por-para",
-            name: "Por vs Para",
-            description: "Master the two Spanish 'for' words",
+            name: "groups.por_para".localized,
+            description: (isSpanishTarget ? "groups.por_para_desc" : "groups.por_para_desc_other").localized,
             layerCodes: ["12a", "12b", "12c", "12d", "12e", "12f", "12g", "12h", "12i", "12j", "12k"],
             color: "#2196F3",
             icon: "arrow.left.arrow.right"
         ),
         LayerGroup(
             id: "patterns",
-            name: "Cognate Patterns",
-            description: "English-Spanish word patterns",
+            name: "groups.patterns".localized,
+            description: (isSpanishTarget ? "groups.patterns_desc" : "groups.patterns_desc_other").localized,
             layerCodes: ["13a", "13b", "13c", "13d", "13e", "13f"],
             color: "#00BCD4",
             icon: "puzzlepiece.fill"

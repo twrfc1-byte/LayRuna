@@ -231,7 +231,7 @@ struct SettingsView: View {
         }
         // NOTE: Language settings sheet moved to body level to avoid presentation conflicts
         .alert("alerts.edit_name".localized, isPresented: $showEditName) {
-            TextField("Your name", text: $editedName)
+            TextField("auth.your_name".localized, text: $editedName)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
             Button("alerts.cancel".localized, role: .cancel) { }
@@ -605,7 +605,7 @@ struct SettingsView: View {
             HStack {
                 Image(systemName: "crown.fill")
                     .foregroundColor(.yellow)
-                Text("Membership")
+                Text("settings.membership".localized)
                 Spacer()
                 Text(userSession.subscriptionManager.subscriptionTier.displayName)
                     .foregroundColor(.secondary)
@@ -614,17 +614,17 @@ struct SettingsView: View {
             HStack {
                 Image(systemName: "rectangle.stack.fill")
                     .foregroundStyle(LayRunaDesignSystem.heroGradient)
-                Text("Daily deck limit")
+                Text("settings.daily_deck_limit".localized)
                 Spacer()
                 let limit = userSession.subscriptionManager.subscriptionTier.dailyDeckLimit
-                Text(limit == .max ? "Unlimited" : "\(limit)")
+                Text(limit == .max ? "settings.unlimited".localized : "\(limit)")
                     .foregroundColor(.secondary)
             }
 
             HStack {
                 Image(systemName: "chart.bar.fill")
                     .foregroundStyle(LayRunaDesignSystem.heroGradient)
-                Text("Decks used today")
+                Text("settings.decks_used_today".localized)
                 Spacer()
                 Text("\(userSession.subscriptionManager.dailyDecksUsed)")
                     .foregroundColor(.secondary)
@@ -633,18 +633,18 @@ struct SettingsView: View {
             HStack {
                 Image(systemName: "gamecontroller.fill")
                     .foregroundStyle(LayRunaDesignSystem.heroGradient)
-                Text("Games per day limit")
+                Text("settings.games_per_day_limit".localized)
                 Spacer()
-                Text(userSession.subscriptionManager.dailyGamesLimit.map(String.init) ?? "Unlimited")
+                Text(userSession.subscriptionManager.dailyGamesLimit.map(String.init) ?? "settings.unlimited".localized)
                     .foregroundColor(.secondary)
             }
 
             HStack {
                 Image(systemName: "cup.and.saucer.fill")
                     .foregroundStyle(LayRunaDesignSystem.heroGradient)
-                Text("AI Cafe minutes per day")
+                Text("settings.cafe_minutes_per_day".localized)
                 Spacer()
-                Text(userSession.subscriptionManager.dailyCafeMinutesLimit.map { "\($0)m" } ?? "Unlimited")
+                Text(userSession.subscriptionManager.dailyCafeMinutesLimit.map { "settings.minutes_short".localized(with: ["count": "\($0)"]) } ?? "settings.unlimited".localized)
                     .foregroundColor(.secondary)
             }
 
@@ -654,7 +654,7 @@ struct SettingsView: View {
                 HStack {
                     Image(systemName: "sparkles")
                         .foregroundColor(LayRunaDesignSystem.primaryIndigo)
-                    Text("Manage or upgrade")
+                    Text("settings.manage_or_upgrade".localized)
                         .foregroundColor(LayRunaDesignSystem.primaryIndigo)
                 }
             }
@@ -667,14 +667,14 @@ struct SettingsView: View {
                 HStack {
                     Image(systemName: "arrow.clockwise")
                         .foregroundColor(LayRunaDesignSystem.primaryIndigo)
-                    Text("Restore purchases")
+                    Text("subscription.restore".localized)
                         .foregroundColor(LayRunaDesignSystem.primaryIndigo)
                 }
             }
         } header: {
-            Text("Membership")
+            Text("settings.membership".localized)
         } footer: {
-            Text("StoreKit 2 subscriptions are used for entitlement checks. Your tier controls limits and premium features.")
+            Text("settings.membership_footer".localized)
         }
     }
     
@@ -905,7 +905,7 @@ struct SettingsView: View {
         )) {
             Button("alerts.ok".localized) { deleteAccountError = nil }
         } message: {
-            Text(deleteAccountError ?? "An error occurred")
+            Text(deleteAccountError ?? "common.error_occurred".localized)
         }
     }
     

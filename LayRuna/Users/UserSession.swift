@@ -520,14 +520,22 @@ final class UserSession: ObservableObject {
 
     /// Set the active tutor and persist the choice.
     func setActiveTutor(_ personality: TutorPersonality) {
+        setActiveTutor(personality, syncToCloud: true)
+    }
+
+    /// `syncToCloud: false` when applying a value that came from the cloud (avoids a write-back).
+    func setActiveTutor(_ personality: TutorPersonality, syncToCloud: Bool) {
         activeTutor = personality
         UserDefaults.standard.set(personality.id, forKey: "tutorPersonalityId")
+        if syncToCloud {
+            Task { await LayRunaAuthService.shared.saveStudyPreferences(tutorPersonalityId: personality.id) }
+        }
     }
 
     /// Set the active tutor by id if it exists in the library.
-    func setActiveTutor(byId id: String) {
+    func setActiveTutor(byId id: String, syncToCloud: Bool = true) {
         guard let personality = TutorPersonalityLibrary.get(by: id) else { return }
-        setActiveTutor(personality)
+        setActiveTutor(personality, syncToCloud: syncToCloud)
     }
     
     // MARK: - Premium Features

@@ -15,9 +15,9 @@ final class LayRunaSubscriptionManager: ObservableObject {
         
         var displayName: String {
             switch self {
-            case .free:    return "Free"
-            case .pro:     return "Pro"
-            case .premium: return "Premium"
+            case .free:    return "subscription.free".localized
+            case .pro:     return "subscription.pro".localized
+            case .premium: return "subscription.premium".localized
             }
         }
         

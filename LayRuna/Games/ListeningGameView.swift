@@ -375,7 +375,7 @@ struct ListeningGameView: View {
                     } label: {
                         HStack {
                             Image(systemName: "arrow.clockwise")
-                            Text(viewModel.starsEarned < 2 ? "Try for 2 Stars" : "Play Again")
+                            Text(viewModel.starsEarned < 2 ? "games.try_for_2_stars".localized : "games.play_again".localized)
                         }
                         .font(.headline)
                         .foregroundColor(.white)

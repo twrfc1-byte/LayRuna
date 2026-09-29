@@ -59,7 +59,7 @@ struct LayRunaCafeView: View {
     }
 
     private var activeLayerLabel: String {
-        "Active layer: \((viewModel.currentLayerCode ?? "1a").uppercased())"
+        "cafe.active_layer".localized(with: ["layer": (viewModel.currentLayerCode ?? "1a").uppercased()])
     }
     
     /// Translation preview: scrollable; smaller cap when keyboard is up so conversation stays readable.
@@ -89,14 +89,20 @@ struct LayRunaCafeView: View {
     }
     
     var body: some View {
-        // LOCK CHECK: Show locked view if café not unlocked
-        if !CafeLockHelper.isCafeUnlocked {
+        // LOCK CHECK: Show locked view if café not unlocked (a layer's Café opens at 90% on its deck)
+        if !CafeLockHelper.isCafeUnlocked || !isLayerCafeOpen {
             lockedView
         } else {
             cafeContent
         }
     }
     
+    /// Lesson → Deck → Café: when opened for a specific layer, its deck must be at 90%.
+    private var isLayerCafeOpen: Bool {
+        guard let layer else { return true }
+        return CafeLockHelper.isCafeUnlocked(for: layer.code)
+    }
+
     // MARK: - Locked View
     
     private var lockedView: some View {
@@ -119,7 +125,7 @@ struct LayRunaCafeView: View {
                     .fontWeight(.bold)
                 .foregroundColor(LayRunaTheme.Purple.textPrimary)
             
-            Text(CafeLockHelper.lockedMessage)
+            Text(isLayerCafeOpen ? CafeLockHelper.lockedMessage : CafeLockHelper.lockedMessage(for: layer?.code ?? ""))
                 .font(LayRunaTheme.Typography.body(16))
                 .foregroundColor(LayRunaTheme.Purple.textSecondary)
                 .multilineTextAlignment(.center)
@@ -193,6 +199,11 @@ struct LayRunaCafeView: View {
             conversationHistory
                 .layoutPriority(0)
             
+            // ============ SUGGESTION CHIPS (tutor brain) ============
+            if viewModel.brainActive && !viewModel.brainSuggestions.isEmpty && !viewModel.isTyping {
+                brainSuggestionChips
+            }
+
             // ============ VOCABULARY TRAY (Collapsible) ============
             vocabularyTray
             
@@ -244,6 +255,11 @@ struct LayRunaCafeView: View {
         .sheet(isPresented: $viewModel.showVocabularyProgress) {
             vocabularyProgressSheet
         }
+        .sheet(isPresented: $viewModel.showSessionRecap, onDismiss: { closeCafe() }) {
+            CafeSessionRecapSheet(viewModel: viewModel) {
+                viewModel.showSessionRecap = false
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -265,10 +281,11 @@ struct LayRunaCafeView: View {
                 print("🔴 Exit button tapped")
                 ElevenLabsService.shared.stop()
                 viewModel.endSession()
-                if let onClose = onClose {
-                    onClose()
+                if viewModel.userMessageCount > 0 {
+                    // Show the end-of-session recap first; closing it leaves the Café.
+                    viewModel.showSessionRecap = true
                 } else {
-                    dismiss()
+                    closeCafe()
                 }
             } label: {
                 ZStack {
@@ -292,9 +309,13 @@ struct LayRunaCafeView: View {
                 Text(isTutorActuallySpeaking ? "cafe.speaking".localized : (viewModel.isRecording ? "cafe.listening".localized : "cafe.ready".localized))
                     .font(LayRunaTheme.Typography.caption(12))
                     .foregroundColor(LayRunaTheme.Purple.textSecondary)
-                Text(activeLayerLabel)
-                    .font(LayRunaTheme.Typography.caption(11))
-                    .foregroundColor(LayRunaTheme.Purple.textMuted)
+                if viewModel.brainActive && !viewModel.brainStageTitle.isEmpty {
+                    brainStageChip
+                } else {
+                    Text(activeLayerLabel)
+                        .font(LayRunaTheme.Typography.caption(11))
+                        .foregroundColor(LayRunaTheme.Purple.textMuted)
+                }
                 if elevenLabs.lastError != nil {
                     Text("cafe.voice_using_device".localized)
                         .font(LayRunaTheme.Typography.caption(12))
@@ -306,12 +327,12 @@ struct LayRunaCafeView: View {
             
             // Vocabulary progress indicator
             HStack(spacing: 4) {
-                Image(systemName: viewModel.hasCompletedVocabulary ? "checkmark.circle.fill" : "text.word.spacing")
+                Image(systemName: viewModel.isCafeSessionComplete ? "checkmark.circle.fill" : "text.word.spacing")
                     .font(LayRunaTheme.Typography.caption(12))
                 Text("cafe.words_progress".localized.replacingOccurrences(of: "{used}", with: "\(viewModel.wordsUsedThisSessionCount)").replacingOccurrences(of: "{total}", with: "\(viewModel.totalWordsCount)"))
                     .font(LayRunaTheme.Typography.mono(14))
             }
-            .foregroundColor(viewModel.hasCompletedVocabulary ? LayRunaTheme.Purple.success : LayRunaTheme.Purple.textPrimary)
+            .foregroundColor(viewModel.isCafeSessionComplete ? LayRunaTheme.Purple.success : LayRunaTheme.Purple.textPrimary)
             .frame(width: 70)
         }
         .padding(.horizontal, 16)
@@ -342,7 +363,7 @@ struct LayRunaCafeView: View {
             .allowsHitTesting(false)
             
             // Completion indicator (top-right)
-            if viewModel.hasCompletedVocabulary {
+            if viewModel.isCafeSessionComplete {
                 VStack {
                     HStack {
                         Spacer()
@@ -369,7 +390,7 @@ struct LayRunaCafeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay(
             RoundedRectangle(cornerRadius: 20)
-                .stroke(viewModel.hasCompletedVocabulary ? LayRunaTheme.Purple.success : LayRunaTheme.Purple.textMuted.opacity(0.35), lineWidth: 3)
+                .stroke(viewModel.isCafeSessionComplete ? LayRunaTheme.Purple.success : LayRunaTheme.Purple.textMuted.opacity(0.35), lineWidth: 3)
         )
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -521,6 +542,10 @@ struct LayRunaCafeView: View {
                         .onTapGesture {
                             translateMessage(message, at: index)
                         }
+
+                    if let extras = viewModel.brainExtras[message.id] {
+                        brainExtrasCards(extras)
+                    }
                     
                     if let translation = message.translation {
                         HStack(spacing: 6) {
@@ -625,7 +650,7 @@ struct LayRunaCafeView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
                     HStack {
-                        Text("Sentence Builder")
+                        Text("cafe.sentence_builder".localized)
                             .font(LayRunaTheme.Typography.caption(12))
                             .foregroundColor(LayRunaTheme.Purple.textSecondary)
                         Spacer()
@@ -638,7 +663,7 @@ struct LayRunaCafeView: View {
                                 hideKeyboard()
                             }
                         } label: {
-                            Text(showSentenceBuilder ? "Hide" : "Use sentence builder")
+                            Text(showSentenceBuilder ? "common.hide".localized : "cafe.use_sentence_builder".localized)
                                 .font(LayRunaTheme.Typography.caption(12))
                                 .fontWeight(.semibold)
                                 .foregroundColor(LayRunaTheme.Purple.primary)
@@ -946,6 +971,119 @@ struct LayRunaCafeView: View {
         .padding(.vertical, 4)
     }
     
+    // MARK: - Tutor brain UI
+
+    private func closeCafe() {
+        if let onClose = onClose { onClose() } else { dismiss() }
+    }
+
+    /// Current role-play stage in the header: "Stage 2 of 4 · Order your food".
+    private var brainStageChip: some View {
+        HStack(spacing: 4) {
+            if !viewModel.brainStageProgressText.isEmpty {
+                Text(viewModel.brainStageProgressText)
+                    .fontWeight(.semibold)
+                Text("·")
+            }
+            Text(viewModel.brainStageTitle)
+                .lineLimit(1)
+        }
+        .font(LayRunaTheme.Typography.caption(11))
+        .foregroundColor(LayRunaTheme.Purple.primary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(LayRunaTheme.Purple.primary.opacity(0.12)))
+        .frame(maxWidth: 220)
+    }
+
+    private var brainSuggestionChips: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("brain.cafe.try_saying".localized)
+                .font(LayRunaTheme.Typography.caption(11))
+                .foregroundColor(LayRunaTheme.Purple.textMuted)
+                .padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(viewModel.brainSuggestions, id: \.self) { suggestion in
+                        Button {
+                            viewModel.useBrainSuggestion(suggestion)
+                        } label: {
+                            Text(suggestion)
+                                .font(LayRunaTheme.Typography.body(14))
+                                .foregroundColor(LayRunaTheme.Purple.primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(LayRunaTheme.Purple.surface))
+                                .overlay(Capsule().stroke(LayRunaTheme.Purple.primary.opacity(0.4), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.isTutorSpeaking)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    /// Corrections (small tip card) + out-of-character "Quick tip" (base language) under a tutor bubble.
+    private func brainExtrasCards(_ extras: LayRunaCafeViewModel.BrainBubbleExtras) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !extras.corrections.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("brain.cafe.correction".localized, systemImage: "pencil.circle.fill")
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .fontWeight(.semibold)
+                        .foregroundColor(LayRunaTheme.Purple.warning)
+                    ForEach(Array(extras.corrections.enumerated()), id: \.offset) { _, c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                if let wrong = c.wrong, !wrong.isEmpty {
+                                    Text(wrong)
+                                        .strikethrough()
+                                        .foregroundColor(LayRunaTheme.Purple.textMuted)
+                                    Image(systemName: "arrow.right")
+                                        .font(LayRunaTheme.Typography.caption(10))
+                                        .foregroundColor(LayRunaTheme.Purple.textMuted)
+                                }
+                                if let right = c.right, !right.isEmpty {
+                                    Text(right)
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(LayRunaTheme.Purple.success)
+                                }
+                            }
+                            .font(LayRunaTheme.Typography.body(14))
+                            if let tip = c.tip, !tip.isEmpty {
+                                Text(tip)
+                                    .font(LayRunaTheme.Typography.caption(12))
+                                    .foregroundColor(LayRunaTheme.Purple.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(LayRunaTheme.Purple.warning.opacity(0.10)))
+            }
+            if let coach = extras.coachTip {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("brain.cafe.quick_tip".localized, systemImage: "lightbulb.fill")
+                        .font(LayRunaTheme.Typography.caption(12))
+                        .fontWeight(.semibold)
+                        .foregroundColor(LayRunaTheme.Purple.primary)
+                    Text(coach)
+                        .font(LayRunaTheme.Typography.body(14))
+                        .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(LayRunaTheme.Purple.primary.opacity(0.10)))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(LayRunaTheme.Purple.primary.opacity(0.3), lineWidth: 1))
+            }
+        }
+        .frame(maxWidth: 320, alignment: .leading)
+    }
+
     private func translateMessage(_ message: CafeMessage, at index: Int) {
         guard message.translation == nil else {
             viewModel.toggleMessageTranslation(at: index)
@@ -954,6 +1092,101 @@ struct LayRunaCafeView: View {
         
         Task {
             await viewModel.translateMessage(at: index)
+        }
+    }
+}
+
+// MARK: - End-of-session recap
+
+struct CafeSessionRecapSheet: View {
+    @ObservedObject var viewModel: LayRunaCafeViewModel
+    let onDone: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Label("brain.cafe.recap_time".localized, systemImage: "clock")
+                        Spacer()
+                        Text(viewModel.sessionTimeFormatted)
+                            .font(LayRunaTheme.Typography.mono(15))
+                    }
+                    if viewModel.brainActive || viewModel.brainStageCount > 0 {
+                        HStack {
+                            Label("brain.cafe.recap_stages".localized, systemImage: "flag.checkered")
+                            Spacer()
+                            Text("\(viewModel.brainCompletedStages.count)/\(max(viewModel.brainStageCount, viewModel.brainCompletedStages.count))")
+                                .font(LayRunaTheme.Typography.mono(15))
+                        }
+                    }
+                    if viewModel.isCafeSessionComplete {
+                        Label("cafe.complete".localized, systemImage: "checkmark.seal.fill")
+                            .foregroundColor(LayRunaTheme.Purple.success)
+                    }
+                }
+
+                Section("brain.cafe.recap_words_used".localized(with: ["count": "\(viewModel.usedWordsThisSessionList.count)"])) {
+                    if viewModel.usedWordsThisSessionList.isEmpty {
+                        Text("brain.cafe.recap_none".localized)
+                            .foregroundColor(.secondary)
+                    }
+                    ForEach(viewModel.usedWordsThisSessionList) { word in
+                        recapWordRow(word, used: true)
+                    }
+                }
+
+                if !viewModel.missedWordsThisSession.isEmpty {
+                    Section("brain.cafe.recap_words_missed".localized(with: ["count": "\(viewModel.missedWordsThisSession.count)"])) {
+                        ForEach(viewModel.missedWordsThisSession) { word in
+                            recapWordRow(word, used: false)
+                        }
+                    }
+                }
+
+                Section("brain.cafe.recap_corrections".localized) {
+                    if viewModel.brainCorrectionsLog.isEmpty {
+                        Text("brain.cafe.recap_no_corrections".localized)
+                            .foregroundColor(.secondary)
+                    }
+                    ForEach(Array(viewModel.brainCorrectionsLog.enumerated()), id: \.offset) { _, c in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                if let wrong = c.wrong, !wrong.isEmpty {
+                                    Text(wrong).strikethrough().foregroundColor(.secondary)
+                                    Image(systemName: "arrow.right").font(.caption2).foregroundColor(.secondary)
+                                }
+                                if let right = c.right, !right.isEmpty {
+                                    Text(right).fontWeight(.semibold).foregroundColor(LayRunaTheme.Purple.success)
+                                }
+                            }
+                            if let tip = c.tip, !tip.isEmpty {
+                                Text(tip).font(.footnote).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("brain.cafe.recap_title".localized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("cafe.done".localized) { onDone() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func recapWordRow(_ word: VocabularyWord, used: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(word.targetText).font(LayRunaTheme.Typography.headline(16))
+                Text(word.baseText).font(LayRunaTheme.Typography.body(13)).foregroundColor(.secondary)
+            }
+            Spacer()
+            Image(systemName: used ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(used ? LayRunaTheme.Purple.success : .gray.opacity(0.4))
         }
     }
 }

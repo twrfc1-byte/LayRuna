@@ -21,21 +21,25 @@ struct CafeLockHelper {
     
     // MARK: - Café Unlock Check
     
-    /// Check if the Practice Café is unlocked for the user
-    /// Café unlocks when at least one layer has BOTH:
-    /// - 90%+ flashcard progress
-    /// - classroom lesson completed
+    /// Check if the Practice Café is unlocked for the user.
+    /// Lock order Lesson → Deck → Café (CONTRACT "Lock order"): a layer's Café opens once its deck
+    /// reaches 90% (the lesson already came before the deck; grandfathered decks are not re-locked).
     static var isCafeUnlocked: Bool {
-        // Check all layers for study + lesson completion.
-        for layer in LayerMethodCurriculum.allLayersSorted {
-            let pExact = UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)")
-            let pLower = UserDefaults.standard.double(forKey: "layer_progress_\(layer.code.lowercased())")
-            let progress = max(pExact, pLower)
-            if progress >= 0.9 && LocalProgressStore.lessonCompleted(layer.code) {
-                return true
-            }
-        }
-        return false
+        LayerMethodCurriculum.allLayersSorted.contains { isCafeUnlocked(for: $0.code) }
+    }
+
+    /// The Café for one layer: open once that layer's deck is at 90%+.
+    static func isCafeUnlocked(for layerCode: String) -> Bool {
+        LayerUnlockHelper.isCafeOpen(layerCode: layerCode)
+    }
+
+    /// Locked message for one layer's Café (deck not yet at 90%).
+    static func lockedMessage(for layerCode: String) -> String {
+        let progress = LayerUnlockHelper.layerProgress(code: layerCode)
+        return "cafe.lock.deck_first".localized(with: [
+            "layer": layerCode.uppercased(),
+            "percent": "\(Int(progress * 100))"
+        ])
     }
     
     /// Get the first completed layer (for café context)

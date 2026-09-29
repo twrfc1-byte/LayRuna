@@ -142,6 +142,7 @@ private struct DirectLayerProgress: Codable {
     let completedAt: String?
     let cafeUnlocked: Bool?
     let cafeCompleted: Bool?
+    let lessonCompleted: Bool?  // migration 20260927120000_add_lesson_completed
     
     enum CodingKeys: String, CodingKey {
         case userId = "user_id"
@@ -152,6 +153,7 @@ private struct DirectLayerProgress: Codable {
         case completedAt = "completed_at"
         case cafeUnlocked = "cafe_unlocked"
         case cafeCompleted = "cafe_completed"
+        case lessonCompleted = "lesson_completed"
     }
 }
 
@@ -225,7 +227,7 @@ struct UserProgress: Codable {
 
 struct SyncQueueItem: Codable {
     let id: String
-    let actionType: String  // "layer_progress", "session_complete", "cafe_complete"
+    let actionType: String  // "layer_progress", "session_complete", "cafe_complete", "lesson_complete"
     let payload: [String: String]
     let createdAt: Date
     var attempts: Int
@@ -487,6 +489,42 @@ final class ProgressService: ObservableObject {
         }
     }
     
+    // MARK: - Lesson Completion
+
+    private struct LessonCompletionUpdate: Encodable {
+        let user_id: String
+        let layer_code: String
+        let lesson_completed: Bool
+        let updated_at: String
+    }
+
+    private func upsertLessonCompletion(layerCode: String, userId: UUID) async throws {
+        try await supabase
+            .from("layer_progress")
+            .upsert(
+                LessonCompletionUpdate(
+                    user_id: userId.uuidString,
+                    layer_code: layerCode,
+                    lesson_completed: true,
+                    updated_at: ISO8601DateFormatter().string(from: Date())
+                ),
+                onConflict: "user_id,layer_code"
+            )
+            .execute()
+    }
+
+    /// Persist classroom-lesson completion to `layer_progress.lesson_completed` so it survives
+    /// reinstalls and syncs with the web app. Failures are queued and retried like other saves.
+    func saveLessonCompletion(layerCode: String) async {
+        do {
+            try await upsertLessonCompletion(layerCode: layerCode, userId: UserSession.shared.userIdForServices)
+            print("☁️ Lesson completion synced to cloud: \(layerCode)")
+        } catch {
+            print("⚠️ Cloud lesson save failed, queued for retry: \(error.localizedDescription)")
+            queueSyncItem(SyncQueueItem(actionType: "lesson_complete", payload: ["layer_code": layerCode]))
+        }
+    }
+
     // MARK: - Load Progress
     
     /// Load all user progress from cloud (with local fallback)
@@ -571,11 +609,15 @@ final class ProgressService: ObservableObject {
                         print("☁️ Restored café completion for \(layer.layerCode)")
                     }
 
-                    // RECOVERY: classroom `lesson_completed_<code>` is local-only and was historically
-                    // never synced to cloud, so a reinstall/restore wipes it and re-locks the user even
-                    // though they finished the layer. Cloud still proves completion (≥90% + café done),
-                    // so infer and backfill the lesson-completed flag here. This unlocks users who lost
-                    // it, and is idempotent/monotonic (only ever sets true, never clears).
+                    // Restore classroom lesson completion (layer_progress.lesson_completed).
+                    if layer.lessonCompleted == true && !LocalProgressStore.lessonCompleted(layer.layerCode) {
+                        LocalProgressStore.setLessonCompleted(layer.layerCode, true)
+                        print("☁️ Restored lesson completion for \(layer.layerCode)")
+                    }
+
+                    // RECOVERY: before lesson_completed existed in the cloud, a reinstall/restore wiped
+                    // the local flag and re-locked users who had finished the layer. Cloud still proves
+                    // completion (≥90% + café done), so infer it. Idempotent/monotonic (only sets true).
                     if (layer.progress ?? 0) >= 0.9 && layer.cafeCompleted == true
                         && !LocalProgressStore.lessonCompleted(layer.layerCode) {
                         LocalProgressStore.setLessonCompleted(layer.layerCode, true)
@@ -604,6 +646,15 @@ final class ProgressService: ObservableObject {
                 
                 progressHydrationToken = UUID()
                 isLoading = false
+            }
+
+            // Backfill: lessons completed on this device before lesson completion was synced.
+            let cloudLessonsDone = Set(layerRows.filter { $0.lessonCompleted == true }.map { $0.layerCode.lowercased() })
+            let localOnlyLessons = LayerMethodCurriculum.allLayersSorted
+                .map { $0.code }
+                .filter { LocalProgressStore.lessonCompleted($0) && !cloudLessonsDone.contains($0.lowercased()) }
+            for code in localOnlyLessons {
+                await saveLessonCompletion(layerCode: code)
             }
             
         } catch {
@@ -779,6 +830,10 @@ final class ProgressService: ObservableObject {
                         "p_success_rate": item.payload["success_rate"] ?? "0"
                     ])
                     .execute()
+                return true
+
+            case "lesson_complete":
+                try await upsertLessonCompletion(layerCode: item.payload["layer_code"] ?? "", userId: userId)
                 return true
                 
             default:

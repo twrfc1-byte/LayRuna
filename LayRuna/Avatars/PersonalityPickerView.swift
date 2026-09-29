@@ -79,13 +79,13 @@ struct PersonalityPickerView: View {
             HStack(spacing: LayRunaTheme.Spacing.sm) {
                 Image(systemName: "waveform")
                     .foregroundColor(LayRunaTheme.Purple.primary)
-                Text("Voice")
+                Text("settings.voice".localized)
                     .font(LayRunaTheme.Typography.headline(14))
                     .fontWeight(.bold)
                     .foregroundColor(LayRunaTheme.Purple.textPrimary)
             }
 
-            Text("Each tutor uses one ElevenLabs voice for lessons and café (multilingual). Preview a tutor to hear them in your target language. To use a different voice for a specific language (e.g. Korean for Claudia), add the voice ID in TutorVoiceCatalog.swift.")
+            Text("personality.voice_desc".localized)
                 .font(LayRunaTheme.Typography.caption(12))
                 .foregroundColor(LayRunaTheme.Purple.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -131,21 +131,20 @@ struct PersonalityPickerView: View {
         }
     }
     
-    private func getSampleGreeting(for personality: TutorPersonality) -> String {
-        switch personality.id {
-        case "friendly":
-            return "¡Hola! Soy Sofia, tu amiga. ¡Vamos a aprender juntos!"
-        case "direct":
-            return "Buenos días. Soy George. Empecemos la lección sin perder tiempo."
-        case "playful":
-            return "¡Hola amigo! Soy Kayla. ¿Listo para divertirte aprendiendo español?"
-        case "calm":
-            return "Bienvenido. Soy Claudia. Tómate tu tiempo, no hay prisa."
-        case "business":
-            return "Buenas tardes. Soy Fred. Comencemos con la sesión de hoy."
-        default:
-            return "¡Hola! Soy tu tutor de español."
+    private static func tutorFirstName(_ id: String) -> String {
+        switch id {
+        case "direct": return "George"
+        case "playful": return "Kayla"
+        case "calm": return "Claudia"
+        case "business": return "Fred"
+        default: return "Sofia"
         }
+    }
+
+    /// Sample line in the learner's target language ("Hi! I'm Sofia. Let's learn together!").
+    private func getSampleGreeting(for personality: TutorPersonality) -> String {
+        let phrases = TutorPhrases.forLanguage(targetLanguageCode)
+        return "\(phrases.openingLine(name: Self.tutorFirstName(personality.id))) \(phrases.letsLearn)"
     }
 }
 

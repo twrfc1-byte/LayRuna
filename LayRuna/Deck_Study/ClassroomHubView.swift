@@ -5,18 +5,20 @@ private struct ClassroomLessonRoute: Identifiable {
     let layer: Layer
 }
 
-private struct ClassroomLessonSheet: View {
+/// Classroom lesson for one layer (also presented from Decks / Home when the deck is still locked
+/// behind its lesson — lock order Lesson → Deck → Café).
+struct ClassroomLessonSheet: View {
     let layer: Layer
     let onContinue: () -> Void
     let onPracticeVocabulary: () -> Void
-    let onPracticeCafe: () -> Void
+    let onPracticeCafe: (() -> Void)?
     @StateObject private var viewModel: TutorLessonViewModel
 
     init(
         layer: Layer,
         onContinue: @escaping () -> Void,
         onPracticeVocabulary: @escaping () -> Void,
-        onPracticeCafe: @escaping () -> Void
+        onPracticeCafe: (() -> Void)? = nil
     ) {
         self.layer = layer
         self.onContinue = onContinue
@@ -95,10 +97,11 @@ struct ClassroomHubView: View {
                         userInfo: ["layerCode": code]
                     )
                 },
-                onPracticeCafe: {
+                // Café opens once the deck reaches 90% (Lesson → Deck → Café).
+                onPracticeCafe: LayerUnlockHelper.isCafeOpen(layerCode: route.layer.code) ? {
                     lessonRoute = nil
                     cafeRoute = route
-                }
+                } : nil
             )
         }
         .fullScreenCover(item: $cafeRoute) { route in
@@ -258,31 +261,7 @@ private struct ClassroomGroupSection: View {
     }
 
     private func lockReason(for layer: Layer) -> String? {
-        if LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevelCode) { return nil }
-
-        if let previousLayer = getPreviousLayer(for: layer) {
-            let prevProgress = layerProgress(for: previousLayer)
-            let prevLessonComplete = LocalProgressStore.lessonCompleted(previousLayer.code)
-            let prevCafeComplete = CafeLockHelper.isCafeCompleted(for: previousLayer.code)
-            let code = previousLayer.code.uppercased()
-
-            if prevProgress < 0.9 {
-                return "layer.lock.study_first".localized(with: ["layer": code])
-            } else if !prevLessonComplete {
-                return "classroom.review_lesson".localized
-            } else if !prevCafeComplete {
-                return "layer.lock.cafe_first".localized(with: ["layer": code])
-            }
-        }
-
-        return "decks.complete_previous_layer".localized
-    }
-
-    private func getPreviousLayer(for layer: Layer) -> Layer? {
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layer.code }),
-              currentIndex > 0 else { return nil }
-        return allLayers[currentIndex - 1]
+        LayerUnlockHelper.lockReason(for: layer, placementLevelCode: placementLevelCode)
     }
 }
 
@@ -319,9 +298,9 @@ private struct ClassroomLayerRowView: View {
                             .font(LayRunaTheme.Typography.caption(12))
                             .foregroundColor(LayRunaTheme.Purple.warning.opacity(0.8))
                     } else if isUnlocked {
-                        Text("classroom.review_lesson".localized)
+                        Text(isLessonCompleted ? "classroom.review_lesson".localized : "classroom.lesson_opens_deck".localized)
                             .font(LayRunaTheme.Typography.caption(12))
-                            .foregroundColor(LayRunaTheme.Purple.textMuted)
+                            .foregroundColor(isLessonCompleted ? LayRunaTheme.Purple.textMuted : LayRunaTheme.Purple.primary)
                     }
                 }
 

@@ -16,6 +16,7 @@ struct ProfileView: View {
     @State private var showRetakePlacement = false
     @State private var showWeeklyReport = false
     @State private var showProgressDashboard = false
+    @State private var showTutorKnows = false
     
     // Avatar customization state (persisted via AppStorage)
     @AppStorage("hasCompletedPlacement") private var hasCompletedPlacement = true
@@ -66,6 +67,9 @@ struct ProfileView: View {
         .sheet(isPresented: $showWeeklyReport) {
             WeeklyProgressReportView()
                 .environmentObject(userSession)
+        }
+        .sheet(isPresented: $showTutorKnows) {
+            TutorKnowsView()
         }
         .sheet(isPresented: $showProgressDashboard) {
             NavigationStack {
@@ -283,6 +287,14 @@ struct ProfileView: View {
                 .foregroundColor(LayRunaTheme.Gold.textPrimary)
             
             VStack(spacing: LayRunaTheme.Spacing.sm) {
+                ProfileActionRow(
+                    icon: "brain.head.profile",
+                    title: "brain.knows.title".localized(with: ["name": TutorBrainService.tutorName(for: userSession.activeTutor.id)]),
+                    subtitle: "brain.knows.subtitle".localized,
+                    color: .pink,
+                    action: { showTutorKnows = true }
+                )
+
                 ProfileActionRow(
                     icon: "doc.text.magnifyingglass",
                     title: "profile.weekly_ai_report".localized,
@@ -689,20 +701,23 @@ private struct WeeklyProgressReport: Decodable {
 
 private enum WeeklyProgressReportGenerator {
     static func buildFallback(tracker: LearningTracker, fluency: FluencyService) -> WeeklyProgressReport {
-        let summary = """
-        This week you studied \(tracker.weeklyWordsStudied) words across \(tracker.weeklyLessonsCompleted) lessons, \
-        completed \(tracker.weeklyGamesPlayed) games, and practiced in café \(tracker.weeklyCafeSessions) times. \
-        Your current fluency score is \(fluency.currentScore)/100 (\(fluency.currentLevel.displayName)).
-        """
+        let summary = "report.fallback_summary".localized(with: [
+            "words": "\(tracker.weeklyWordsStudied)",
+            "lessons": "\(tracker.weeklyLessonsCompleted)",
+            "games": "\(tracker.weeklyGamesPlayed)",
+            "cafe": "\(tracker.weeklyCafeSessions)",
+            "score": "\(fluency.currentScore)",
+            "level": fluency.currentLevel.displayName
+        ])
         let highlights = [
-            "Words studied: \(tracker.weeklyWordsStudied)",
-            "Lessons completed: \(tracker.weeklyLessonsCompleted)",
-            "Café sessions: \(tracker.weeklyCafeSessions)"
+            "report.words_studied".localized(with: ["count": "\(tracker.weeklyWordsStudied)"]),
+            "report.lessons_completed".localized(with: ["count": "\(tracker.weeklyLessonsCompleted)"]),
+            "report.cafe_sessions".localized(with: ["count": "\(tracker.weeklyCafeSessions)"])
         ]
         let focus = [
-            "Schedule 2 additional café sessions this week for speaking confidence.",
-            "Review weaker topic clusters from your radar chart before new layers.",
-            "Aim for one extra short session on low-energy days to preserve streak consistency."
+            "report.focus_1".localized,
+            "report.focus_2".localized,
+            "report.focus_3".localized
         ]
         return WeeklyProgressReport(summary: summary, highlights: highlights, focus: focus)
     }
@@ -717,6 +732,7 @@ private enum WeeklyProgressReportGenerator {
         Create a concise weekly language-learning report in JSON.
         Return only JSON with keys: summary (string), highlights (array of exactly 3 strings), focus (array of exactly 3 strings).
         Keep practical tone, no markdown, no emojis.
+        Write every string in \(LocalizationService.shared.currentLanguageName), addressing the learner directly.
 
         Data:
         - Weekly words studied: \(tracker.weeklyWordsStudied)
@@ -761,21 +777,21 @@ private struct WeeklyProgressReportView: View {
                 VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.lg) {
                     reportHeader
                     if let report {
-                        reportSection(title: "Summary", items: [report.summary])
-                        reportSection(title: "Highlights", items: report.highlights)
-                        reportSection(title: "Focus Next Week", items: report.focus)
+                        reportSection(title: "report.summary".localized, items: [report.summary])
+                        reportSection(title: "report.highlights".localized, items: report.highlights)
+                        reportSection(title: "report.focus_next_week".localized, items: report.focus)
                     } else if loading {
-                        ProgressView("Generating report...")
+                        ProgressView("report.generating".localized)
                             .frame(maxWidth: .infinity, alignment: .center)
                     } else {
-                        Text("No report yet.")
+                        Text("report.none_yet".localized)
                             .foregroundColor(LayRunaTheme.Gold.textSecondary)
                     }
 
                     Button(action: { Task { await generateReport() } }) {
                         HStack {
                             Image(systemName: "arrow.clockwise")
-                            Text("Regenerate Report")
+                            Text("report.regenerate".localized)
                         }
                         .font(LayRunaTheme.Typography.headline(15))
                         .foregroundColor(.white)
@@ -788,7 +804,7 @@ private struct WeeklyProgressReportView: View {
                 .padding(LayRunaTheme.Spacing.md)
             }
             .background(LayRunaTheme.Gold.background.ignoresSafeArea())
-            .navigationTitle("Weekly AI Report")
+            .navigationTitle("report.title".localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -801,10 +817,10 @@ private struct WeeklyProgressReportView: View {
 
     private var reportHeader: some View {
         VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
-            Text("Weekly snapshot")
+            Text("report.snapshot".localized)
                 .font(LayRunaTheme.Typography.title(20))
                 .foregroundColor(LayRunaTheme.Gold.textPrimary)
-            Text("Fluency: \(fluency.currentScore)/100 • Streak: \(tracker.currentStreak) days")
+            Text("report.fluency_streak".localized(with: ["score": "\(fluency.currentScore)", "days": "\(tracker.currentStreak)"]))
                 .font(LayRunaTheme.Typography.body(14))
                 .foregroundColor(LayRunaTheme.Gold.textSecondary)
         }
