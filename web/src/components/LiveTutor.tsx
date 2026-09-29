@@ -69,16 +69,20 @@ export default function LiveTutor(props: TutorAvatarProps) {
   }, [state.tier, props.personalityId, videoId]);
 
   const h = props.height ?? 200;
+  // The live avatar is a 3:2 video: give it its full frame (capped so the lesson stays visible).
+  const frame = live === "off"
+    ? { height: h }
+    : { aspectRatio: "3 / 2", maxHeight: "min(52vh, 460px)", minHeight: h, height: "auto" as const };
   return (
-    <div style={{ position: "relative", width: "100%", height: h, borderRadius: 20, overflow: "hidden", ...props.style }} className={props.className}>
+    <div style={{ position: "relative", width: "100%", borderRadius: 20, overflow: "hidden", transition: "min-height .3s ease", ...frame, ...props.style }} className={props.className}>
       {live !== "on" && (
         <Suspense fallback={<div style={{ height: h }} />}>
-          <TutorAvatar {...props} className={undefined} style={{ position: "absolute", inset: 0 }} />
+          <TutorAvatar {...props} className={undefined} style={{ position: "absolute", inset: 0, height: "100%" }} />
         </Suspense>
       )}
       {live !== "off" && (
         <video id={videoId} autoPlay playsInline aria-label="Tutor"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 20%", opacity: live === "on" ? 1 : 0, transition: "opacity .4s ease", background: "#1d1712" }} />
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 25%", opacity: live === "on" ? 1 : 0, transition: "opacity .4s ease", background: "#1d1712" }} />
       )}
     </div>
   );
