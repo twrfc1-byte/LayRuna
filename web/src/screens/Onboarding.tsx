@@ -110,7 +110,7 @@ export default function Onboarding() {
           <Card>
             <Head title={t("onboarding.which_region")} sub={t("onboarding.which_region_subtitle", { language: targetName })} />
             {regionsFor(target.code).map((l) => (
-              <button key={l.tts} className={`choice ${target.tts === l.tts ? "selected" : ""}`} onClick={() => { setTarget(l); say(demoPhrase(l.code), l.tts, true); }}>
+              <button key={l.tts} className={`choice ${target.tts === l.tts ? "selected" : ""}`} onClick={() => { setTarget(l); say(demoPhrase(l.code), true); }}>
                 <span className="flag">{l.flag}</span><span style={{ flex: 1 }}>{l.native}</span>
                 {target.tts === l.tts && <Check size={20} color="var(--olive)" />}
               </button>
@@ -253,7 +253,7 @@ function Tutorial({ base, target, onDone }: { base: Language; target: Language; 
           <StepHead n={1} k="flashcards" />
           <h2 className="title">{t("tutorial.flashcards.title")}</h2>
           <p className="subhead" style={{ margin: 0 }}>{t("tutorial.flashcards.instruction", { language: lang })}</p>
-          <button className="flash" style={{ minHeight: 180, cursor: sim === "flip" ? "pointer" : "default" }} onClick={() => { if (sim === "flip") { setSim("rate"); say(demoPhrase(target.code), target.tts, true); } }}>
+          <button className="flash" style={{ minHeight: 180, cursor: sim === "flip" ? "pointer" : "default" }} onClick={() => { if (sim === "flip") { setSim("rate"); say(demoPhrase(target.code), true); } }}>
             <div className="flag">{sim === "flip" ? base.flag : target.flag}</div>
             <div className="prompt target-text" style={{ fontSize: 30 }} lang={sim === "flip" ? base.code : target.code}>{sim === "flip" ? demoPhrase(base.code) : demoPhrase(target.code)}</div>
             {sim === "flip" && <div className="subhead">👆 {t("tutorial.flashcards.hint")}</div>}
@@ -350,7 +350,7 @@ function Assessment({ base, target, onDone }: { base: Language; target: Language
 
   useEffect(() => {
     setPicked(null); setSpoken(null); setTyped("");
-    if (q.type === "listening") say(q.content, target.tts, true);
+    if (q.type === "listening") say(q.content, true);
   }, [qi]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const record = (ok: boolean) => {
@@ -375,7 +375,7 @@ function Assessment({ base, target, onDone }: { base: Language; target: Language
       <div className="bar"><span style={{ width: `${(qi / questions.length) * 100}%`, background: "var(--olive)" }} /></div>
       <div className="subhead">{t(q.instructionKey)}</div>
 
-      {q.type === "listening" && <button className="btn btn-ghost" onClick={() => say(q.content, target.tts, true)}>🔊 {t("assessment.play_audio")}</button>}
+      {q.type === "listening" && <button className="btn btn-ghost" onClick={() => say(q.content, true)}>🔊 {t("assessment.play_audio")}</button>}
       {(q.type === "vocabulary" || q.type === "grammar" || q.type === "speaking") && <h2 className="title target-text" lang={target.code}>{q.content}</h2>}
       {q.type === "speaking" && q.hint && <div className="subhead">{q.hint}</div>}
       {q.type === "reading" && (

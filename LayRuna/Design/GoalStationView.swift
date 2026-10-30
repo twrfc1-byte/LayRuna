@@ -868,7 +868,6 @@ class GoalStationViewModel: ObservableObject {
     @Published var completedDays: Set<Int> = []
     @Published var restDays: Set<Int> = [6] // Sunday default rest day
     @Published var todaysTasks: [DailyTask] = []
-    @Published var taskCompletions: [String: Double] = [:]
     
     private let tracker = LearningTracker.shared
     private var cancellables = Set<AnyCancellable>()

@@ -165,35 +165,6 @@ final class DeckService {
         try await loadCards(for: deckId, limit: limit)
     }
 
-    // MARK: - "Next card" helper used by StudyViewModel
-
-    /// High-level helper:
-    ///  - If we just graded a card → record that review
-    ///  - Then pull the next card from `next_cards_for_deck` (limit 1)
-    func getNextStudyCard(
-        deckId: UUID,
-        userId: UUID,
-        previousCardId: UUID?,
-        quality: Int?
-    ) async throws -> StudyCard? {
-
-        // 1) If we have a previous card + quality, store the review
-        if let cardId = previousCardId, let q = quality {
-            try await recordCardReview(cardId: cardId, userId: userId, quality: q)
-        }
-
-        // 2) Ask Supabase for the next card in the queue
-        let cards = try await loadCards(deckId: deckId, userId: userId, limit: 1)
-        return cards.first
-    }
-
-    // MARK: - Legacy method compatibility
-    
-    /// Legacy method for getting cards - maps to loadCards for compatibility
-    func getCards(for deckId: UUID) async throws -> [StudyCard] {
-        return try await loadCards(for: deckId, limit: nil)
-    }
-
     // MARK: - Record a review
 
     /// Convenience that uses the current user and maps isCorrect -> 1 or 5.
@@ -249,21 +220,4 @@ final class DeckService {
             .execute()
     }
     
-    /// Get ALL cards in a deck (ignoring spaced repetition)
-    /// Use this for "redo deck" functionality
-    func getAllCards(for deckId: UUID, limit: Int = 20) async throws -> [StudyCard] {
-        let userId = UserSession.shared.userIdForServices
-        let params: [String: String] = [
-            "p_user": userId.uuidString,
-            "p_deck": deckId.uuidString,
-            "p_limit": String(limit)
-        ]
-        
-        let cards: [StudyCard] = try await supabase
-            .rpc("get_all_deck_cards", params: params)
-            .execute()
-            .value
-        
-        return cards
-    }
 }

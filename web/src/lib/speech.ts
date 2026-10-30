@@ -1,16 +1,6 @@
-// Browser speech: Web Speech API stands in for Whisper (STT) and ElevenLabs (TTS).
+// Browser speech recognition (Web Speech API) for the practice screens: flashcards, onboarding, Say It!.
+// The Classroom and Café listen through lib/mic.ts + lib/azureSpeech.ts instead.
 import { useCallback, useEffect, useRef, useState } from "react";
-
-export function speak(text: string, lang: string, rate = 0.9) {
-  if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\//g, ", "));
-  u.lang = lang;
-  u.rate = rate;
-  const voice = window.speechSynthesis.getVoices().find((v) => v.lang === lang) ?? window.speechSynthesis.getVoices().find((v) => v.lang.startsWith(lang.slice(0, 2)));
-  if (voice) u.voice = voice;
-  window.speechSynthesis.speak(u);
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Recognition: any = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;

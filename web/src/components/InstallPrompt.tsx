@@ -96,5 +96,3 @@ export function OfflineBanner({
     </div>
   );
 }
-
-export default InstallPrompt;

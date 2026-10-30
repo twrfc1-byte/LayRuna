@@ -87,11 +87,6 @@ async function currentToken(): Promise<Token> {
   return pendingToken;
 }
 
-/** Whether this learner's plan includes pronunciation scoring (Pro / Premium). */
-export async function pronunciationAvailable(): Promise<boolean> {
-  try { return (await currentToken()).pronunciation; } catch { return false; }
-}
-
 // ---------- Recognition ----------
 
 /** UTF-8 safe base64. */

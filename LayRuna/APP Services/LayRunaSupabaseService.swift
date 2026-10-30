@@ -17,10 +17,6 @@ enum SupabaseEnv {
         return LayRunaConfig.supabaseAnonKey
     }
 
-    /// Base URL for Supabase Edge Functions
-    static var functionsBaseURL: URL {
-        return LayRunaConfig.supabaseFunctionsURL
-    }
 }
 
 /// Shared Supabase client for database / RPC calls.

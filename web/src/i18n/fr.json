@@ -2087,8 +2087,5 @@
 "resume.continue": "Continuer",
 "resume.scene_of": "Scène {n} sur {total}",
 "resume.welcome_back_lesson": "Te revoilà ! On avait fait {done}. On continue avec {next}.",
-"resume.where_were_we": "Bon, on en était où… ?",
-"resume.web.welcome_back_lesson_next": "Te revoilà ! On continue avec {next}.",
-"resume.web.scene_n": "Scène {n}",
-"resume.web.done_so_far": "Déjà fait"
+"resume.where_were_we": "Bon, on en était où… ?"
 }

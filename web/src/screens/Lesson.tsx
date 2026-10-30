@@ -6,7 +6,7 @@ import { langName } from "../data/languages";
 import { firstForm, useLayerCards, type Card } from "../lib/cards";
 import { useTutorVoice } from "../lib/tutorVoice";
 
-const TutorAvatar = lazy(() => import("../components/LiveTutor"));
+const LiveTutor = lazy(() => import("../components/LiveTutor"));
 import { useLang, useT, type T } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
@@ -52,17 +52,16 @@ function buildLesson(cards: Card[], t: T, layerLabel: string, base: string, targ
 
 const THINK_SECONDS = 25;
 
-/** Classroom: the shared tutor brain's staged lesson; the template lesson is the offline fallback. */
+/** Classroom: the shared tutor brain's spoken lesson. A layer with no cards gets the template lesson. */
 export default function Lesson() {
   const { code = "1a" } = useParams();
   const t = useT();
   const nav = useNavigate();
   const { cards } = useLayerCards(code);
-  const [fallback, setFallback] = useState(false);
   const { state } = useStore();
   if (!canOpenLesson(code, state.tier)) return <div className="ambient theme-gold"><div className="main focus"><Paywall onClose={() => nav(-1)} /></div></div>;
   if (!cards) return <div className="ambient theme-gold"><div className="main focus"><div className="card"><div className="spinner" /></div></div></div>;
-  if (!fallback && cards.length) return <ClassroomLesson code={code} cards={cards} onClose={() => nav(-1)} onUnavailable={() => setFallback(true)} />;
+  if (cards.length) return <ClassroomLesson code={code} cards={cards} onClose={() => nav(-1)} />;
   return <LessonPlayer code={code} cards={cards} t={t} onClose={() => nav(-1)} />;
 }
 
@@ -105,7 +104,7 @@ function LessonPlayer({ code, cards, t, onClose }: { code: string; cards: Card[]
   useEffect(() => {
     setPicked(null);
     setTimer(THINK_SECONDS);
-    if (seg?.kind === "instruction") say(seg.text.replace(/\*\*/g, ""), state.baseLang.tts, true);
+    if (seg?.kind === "instruction") say(seg.text.replace(/\*\*/g, ""), true);
     return undefined;
   }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -130,7 +129,7 @@ function LessonPlayer({ code, cards, t, onClose }: { code: string; cards: Card[]
         </div>
         <div style={{ borderRadius: 24, overflow: "hidden", marginBottom: 14, boxShadow: "var(--shadow)" }} aria-hidden>
           <Suspense fallback={<div style={{ height: 200 }} />}>
-            <TutorAvatar personalityId={tutor.id} mood={seg?.kind === "mcq" && picked !== null ? (picked === seg.correctIndex ? "happy" : "encouraging") : seg?.kind === "mcq" ? "thinking" : "neutral"} height={200} background="classroom" />
+            <LiveTutor personalityId={tutor.id} mood={seg?.kind === "mcq" && picked !== null ? (picked === seg.correctIndex ? "happy" : "encouraging") : seg?.kind === "mcq" ? "thinking" : "neutral"} height={200} />
           </Suspense>
         </div>
         <div className="row" style={{ marginBottom: 16 }}>
@@ -144,7 +143,7 @@ function LessonPlayer({ code, cards, t, onClose }: { code: string; cards: Card[]
           <div className="card stack">
             <p style={{ fontSize: 18, lineHeight: 1.6, margin: 0 }}>{seg.text.split(/\*\*(.+?)\*\*/g).map((part, k) => (k % 2 ? <strong key={k} style={{ color: "var(--olive)" }} lang={state.targetLang.code}>{part}</strong> : part))}</p>
             <div className="row between">
-              <button className="link-btn" onClick={() => say(seg.text.replace(/\*\*/g, ""), state.baseLang.tts, true)}>🔊 {t("study.listen_again")}</button>
+              <button className="link-btn" onClick={() => say(seg.text.replace(/\*\*/g, ""), true)}>🔊 {t("study.listen_again")}</button>
               <button className="btn btn-gold" onClick={next}>{t("tutor.lesson.continue")}</button>
             </div>
           </div>
@@ -156,7 +155,7 @@ function LessonPlayer({ code, cards, t, onClose }: { code: string; cards: Card[]
             <h2 className="headline">{seg.prompt}</h2>
             {seg.options.map((o, k) => (
               <button key={k} lang={state.targetLang.code} className={`choice target-text ${picked === null ? "" : k === seg.correctIndex ? "correct" : k === picked ? "wrong" : ""}`} disabled={picked !== null}
-                onClick={() => { setPicked(k); if (k === seg.correctIndex) setCorrect((c) => c + 1); say(seg.options[seg.correctIndex], state.targetLang.tts, true); }}>
+                onClick={() => { setPicked(k); if (k === seg.correctIndex) setCorrect((c) => c + 1); say(seg.options[seg.correctIndex], true); }}>
                 {o}
               </button>
             ))}
@@ -179,7 +178,7 @@ function LessonPlayer({ code, cards, t, onClose }: { code: string; cards: Card[]
             <div className="caption">{t("tutor.lesson.classroom.vocabulary_recap_heading")}</div>
             <div className="row wrap" style={{ justifyContent: "center", gap: 8 }}>
               {cards.slice(0, 10).map((c) => (
-                <button key={c.id} className="chip" lang={state.targetLang.code} onClick={() => say(c.back, state.targetLang.tts, true)}>{firstForm(c.back)} · {c.front}</button>
+                <button key={c.id} className="chip" lang={state.targetLang.code} onClick={() => say(c.back, true)}>{firstForm(c.back)} · {c.front}</button>
               ))}
             </div>
             <Link className="btn btn-primary btn-lg" to={`/study/${code}`}>{t("web.lesson.practise_deck")}</Link>

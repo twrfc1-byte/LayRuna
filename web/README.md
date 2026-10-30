@@ -113,14 +113,11 @@ python3 web/scripts/sync_strings.py --ios && python3 web/scripts/sync_strings.py
 
 ## Voices, tutors and AI (Phase 2)
 
-- **3D tutors.** `src/components/TutorAvatar.tsx` renders the iOS Ready Player Me models: Sofia, George, Kayla, Claudia and Fred.
-  - The models were compressed from 9–13 MB to 0.5–0.8 MB each (`scripts/compress_avatars.sh`), keeping all 67 facial controls.
-  - Camera, lighting, blinking, breathing and moods are copied from iOS.
-  - Lip-sync follows the real audio level and frequencies (`src/lib/lipsync.ts`), where iOS moves the mouth at random.
+- **Tutors.** The 3D tutors are retired (`docs/END_GAME_SPEC.md` #5). `src/components/TutorPortrait.tsx` shows her portrait with a subtle speaking animation; Premium gets the Anam live video (`src/components/LiveTutor.tsx`).
 - **Voices.** `src/lib/voice.ts` and `src/lib/tutorVoice.ts` use ElevenLabs through the `elevenlabs-tts` Edge Function, with the same voice IDs and settings as iOS.
-  - They fall back to browser speech until the function is deployed, or after 3 failures in a row.
+  - There is no browser-voice fallback. The Classroom and Café pause and retry; practice screens skip the line.
 - **AI.** The `ai-tutor` Edge Function powers Café chat (reply, translation, corrections and suggestions), classroom lesson plans and Whisper transcription.
-  - Until it is deployed, the Café and lessons fall back to the scripted versions.
+  - There are no scripted fallbacks: if it fails, the Café and lessons pause and retry.
 - **Deploying:** see `supabase/functions/README.md`. You set the keys yourself:
   ```bash
   supabase secrets set ELEVENLABS_API_KEY=... OPENAI_API_KEY=...
@@ -145,7 +142,6 @@ The web and iOS apps read and write the same data:
 
 `vite-plugin-pwa` handles installing:
 - The app shell and any decks you've opened work offline.
-- Avatars are cached after their first load.
 - Account and progress data is never cached.
 
 To test it:
@@ -156,7 +152,7 @@ npm run build && npm run preview
 ## Not done yet
 
 - **Deploy the Edge Functions** (above). After that, switch the iPhone app to use them so the API keys no longer ship inside it.
-- **Speech:** browser Web Speech is used in place of Whisper and ElevenLabs. Chrome, Edge and Safari support speaking; Firefox users type.
+- **Speech:** the practice screens (flashcards, onboarding, Say It!) still listen with browser Web Speech, which Chrome, Edge and Safari support; Firefox users type. The Classroom and Café use Azure speech.
 - **Other missing features:**
   - Apple sign-in on web: the code is done; it needs the Apple and Supabase setup above
   - Web billing (Stripe → `set_membership`)

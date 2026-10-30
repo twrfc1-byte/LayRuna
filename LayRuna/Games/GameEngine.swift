@@ -185,18 +185,6 @@ class GameProgressManager: ObservableObject {
         LocalProgressStore.gameHighScores = highScores
     }
     
-    func resetProgress() {
-        totalXP = 0
-        currentStreak = 0
-        longestStreak = 0
-        gamesPlayedToday = 0
-        totalStars = 0
-        lastPlayedDate = nil
-        unlockedLevels = [1]
-        levelStars = [:]
-        highScores = [:]
-        saveProgress()
-    }
 }
 
 // MARK: - Game Vocabulary Service

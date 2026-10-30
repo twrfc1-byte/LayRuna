@@ -1,35 +1,6 @@
 import SwiftUI
 import Combine
 
-struct ErrorBannerView: View {
-    let message: String
-    let onDismiss: () -> Void
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(message).font(.subheadline).lineLimit(2)
-            Spacer()
-            Button(action: onDismiss) { Image(systemName: "xmark").font(.caption) }
-        }
-        .padding(10)
-        .background(Color.red.opacity(0.9))
-        .foregroundColor(.white)
-        .cornerRadius(12)
-        .padding(.horizontal)
-        .padding(.top, 8)
-        .shadow(radius: 4)
-        .transition(.move(edge: .top).combined(with: .opacity))
-        .animation(.spring(), value: message)
-    }
-}
-
-struct RecoveryInfo: Identifiable {
-    let id = UUID()
-    let message: String
-    let retry: (() -> Void)?
-    let supportURL: URL?
-}
-
 struct RecoveryBannerView: View {
     let message: String
     var onRetry: (() -> Void)? = nil

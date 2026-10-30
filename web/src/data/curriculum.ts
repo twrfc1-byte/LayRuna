@@ -49,6 +49,5 @@ export const LAYERS: Layer[] = GROUPS.flatMap((g) =>
 
 export const ALL_CODES = LAYERS.map((l) => l.code);
 export const layerByCode = (code: string) => LAYERS.find((l) => l.code === code);
-export const groupById = (id: string) => GROUPS.find((g) => g.id === id)!;
 export const previousLayer = (code: string) => ALL_CODES[ALL_CODES.indexOf(code) - 1];
 export const nextLayer = (code: string) => ALL_CODES[ALL_CODES.indexOf(code) + 1];

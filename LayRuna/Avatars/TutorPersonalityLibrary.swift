@@ -1,7 +1,8 @@
 import Foundation
 
 /// Static library of LayRuna tutor personalities.
-/// UPDATED: Each personality now has an assigned ElevenLabs voice
+/// `voiceProfile` is informational only: the voice itself is picked server-side by the
+/// `elevenlabs-tts` edge function from the personality id (see Core/VoiceService.swift).
 struct TutorPersonalityLibrary {
 
     static let all: [TutorPersonality] = [
@@ -76,49 +77,4 @@ struct TutorPersonalityLibrary {
     static var defaultPersonality: TutorPersonality {
         all.first { $0.id == "friendly" } ?? all[0]
     }
-    
-    /// Get the ElevenLabs voice ID for a personality
-    static func voiceId(for personalityId: String) -> String {
-        get(by: personalityId)?.voiceProfile ?? "EXAVITQu4vr4xnSDxMaL"
-    }
-    
-    /// Get the preferred gender for a personality's voice
-    /// Based on the voice profiles assigned to each personality
-    static func preferredGender(for personalityId: String) -> String {
-        switch personalityId {
-        case "friendly":    // Bella - female
-            return "female"
-        case "direct":      // Daniel - male
-            return "male"
-        case "playful":     // Gigi - female
-            return "female"
-        case "calm":        // Lily - female
-            return "female"
-        case "business":    // Brian - male
-            return "male"
-        default:
-            return "female" // Default to female
-        }
-    }
 }
-
-// MARK: - ElevenLabs Voice Reference
-/*
- Available ElevenLabs voices (for reference):
- 
- FEMALE VOICES:
- - EXAVITQu4vr4xnSDxMaL : Bella - warm, friendly
- - jBpfuIE2acCO8z3wKNLl : Gigi - playful, energetic
- - pFZP5JQG7iQjIQuC4Bku : Lily - calm, soothing
- - 21m00Tcm4TlvDq8ikWAM : Rachel - neutral, professional female
- - AZnzlk1XvdvUeBnXmlld : Domi - strong, confident female
- 
- MALE VOICES:
- - onwK4e9ZLuTAKqWW03F9 : Daniel - clear, authoritative
- - nPczCjzI2devNBz1zQrb : Brian - professional, neutral
- - ErXwobaYiN019PkySvjV : Antoni - warm, friendly male
- - VR6AewLTigWG4xSOukaG : Arnold - deep, commanding
- - yoZ06aMxZJJ28mfd3POQ : Sam - casual, conversational male
- 
- To change a tutor's voice, update the voiceProfile field with the desired voice ID.
-*/

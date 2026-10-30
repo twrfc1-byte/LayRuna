@@ -163,9 +163,6 @@ export function deckOpen(code: string, all: Record<string, LayerProgress>, place
   return p.lessonCompleted || p.progress > 0 || placementUnlocks(placement, code);
 }
 
-/** Within a layer: the Café opens once the deck reaches 90%. */
-export const cafeOpen = (code: string, all: Record<string, LayerProgress>) => (all[code]?.progress ?? 0) >= 0.9;
-
 /** The Café opens once any layer's deck reaches 90% (contract; matches iOS CafeLockHelper). */
 export const cafeUnlocked = (all: Record<string, LayerProgress>) =>
   Object.values(all).some((p) => p.progress >= 0.9);

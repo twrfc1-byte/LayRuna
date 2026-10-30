@@ -42,17 +42,6 @@ struct CafeLockHelper {
         ])
     }
     
-    /// Get the first completed layer (for café context)
-    static var firstCompletedLayer: Layer? {
-        for layer in LayerMethodCurriculum.allLayersSorted {
-            let progress = UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)")
-            if progress >= 0.9 {
-                return layer
-            }
-        }
-        return nil
-    }
-    
     /// Get all completed layers (90%+ study)
     static var completedLayers: [Layer] {
         return LayerMethodCurriculum.allLayersSorted.filter { layer in
@@ -62,29 +51,6 @@ struct CafeLockHelper {
             let progress = max(progressExact, progressLower)
             return progress >= 0.9 && LocalProgressStore.lessonCompleted(layer.code)
         }
-    }
-    
-    /// Get count of completed layers
-    static var completedLayerCount: Int {
-        return completedLayers.count
-    }
-    
-    /// Get total vocabulary words from completed layers
-    static var unlockedVocabularyCount: Int {
-        var count = 0
-        var seenWords = Set<String>()
-        
-        for layer in completedLayers {
-            for card in layer.cards {
-                let key = card.spanish.lowercased()
-                if !seenWords.contains(key) {
-                    seenWords.insert(key)
-                    count += 1
-                }
-            }
-        }
-        
-        return count
     }
     
     /// Get the layer the user needs to complete to unlock café
@@ -195,75 +161,7 @@ struct CafeLockHelper {
         }
     }
     
-    /// REPAIR FUNCTION: Sync all local café completions to cloud
-    /// Call this to fix missing cloud data after reinstall issues
-    static func syncAllCafeCompletionsToCloud() async {
-        print("🔧 Starting café completion repair sync...")
-        
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        var syncedCount = 0
-        
-        for layer in allLayers {
-            let code = layer.code
-            let codeLower = code.lowercased()
-            
-            // Check if locally marked as completed
-            let isCompleted = UserDefaults.standard.bool(forKey: "cafe_completed_\(code)") ||
-                              UserDefaults.standard.bool(forKey: "cafe_completed_\(codeLower)")
-            
-            if isCompleted {
-                await syncCafeCompletionToCloud(layerCode: code)
-                syncedCount += 1
-            }
-        }
-        
-        print("🔧 Synced \(syncedCount) café completions to cloud")
-    }
-    
     // MARK: - OPTION C: HYBRID UNLOCK LOGIC
-    
-    /// Check if a layer is available to study (not locked).
-    /// Strict rule: previous layer must have
-    /// - 90%+ study progress
-    /// - lesson completed
-    /// - café completed
-    /// This matches the app's deck/classroom unlock gating.
-    static func isLayerAvailable(_ layerCode: String) -> Bool {
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        
-        // Find current layer index
-        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layerCode }) else {
-            return false
-        }
-        
-        // First layer is always available
-        if currentIndex == 0 {
-            return true
-        }
-
-        // Already studied to 90%+ → always available (never lock a user out of completed content,
-        // even if placement is stale/lost). Mirrors LayerUnlockHelper.isLayerUnlocked.
-        let ownProgress = max(
-            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode)"),
-            UserDefaults.standard.double(forKey: "layer_progress_\(layerCode.lowercased())")
-        )
-        if ownProgress >= 0.9 {
-            return true
-        }
-
-        // Use previous-layer gate consistently across all boundaries.
-        let previousLayer = allLayers[currentIndex - 1]
-        let progressExact = UserDefaults.standard.double(forKey: "layer_progress_\(previousLayer.code)")
-        let progressLower = UserDefaults.standard.double(forKey: "layer_progress_\(previousLayer.code.lowercased())")
-        let previousProgress = max(progressExact, progressLower)
-        let previousLessonComplete = LocalProgressStore.lessonCompleted(previousLayer.code)
-        let previousCafeComplete = isCafeCompleted(for: previousLayer.code)
-        let isUnlocked = previousProgress >= 0.9 && previousLessonComplete && previousCafeComplete
-        if !isUnlocked {
-            print("🔒 Layer \(layerCode) locked: prev=\(previousLayer.code) progress=\(Int(previousProgress * 100)) lesson=\(previousLessonComplete) cafe=\(previousCafeComplete)")
-        }
-        return isUnlocked
-    }
     
     /// Get the reason why a layer is locked
     /// ✅ LOCALIZED
@@ -291,115 +189,6 @@ struct CafeLockHelper {
             return "layer.lock.cafe_first".localized(with: ["layer": previousLayer.code.uppercased()])
         }
         return nil
-    }
-    
-    /// Get all layers in previous group that need café completion
-    /// Useful for showing progress in UI
-    static func layersBlockingNextGroup(for layerCode: String) -> [String] {
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        
-        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layerCode }),
-              currentIndex > 0 else {
-            return []
-        }
-        
-        let currentLayer = allLayers[currentIndex]
-        let previousLayer = allLayers[currentIndex - 1]
-        
-        // Get groups
-        let currentGroup = LayerMethodCurriculum.group(for: currentLayer.code)
-        let previousGroup = LayerMethodCurriculum.group(for: previousLayer.code)
-        
-        // Only relevant if crossing group boundary
-        guard currentGroup?.id != previousGroup?.id,
-              let prevGroup = previousGroup else {
-            return []
-        }
-        
-        // Return layers that don't have café complete
-        return prevGroup.layerCodes.filter { !isCafeCompleted(for: $0) }
-    }
-    
-    /// Get all layers that need café completion to progress
-    static var layersNeedingCafe: [Layer] {
-        return LayerMethodCurriculum.allLayersSorted.filter { layer in
-            // Check progress (try both exact and lowercase)
-            let progressExact = UserDefaults.standard.double(forKey: "layer_progress_\(layer.code)")
-            let progressLower = UserDefaults.standard.double(forKey: "layer_progress_\(layer.code.lowercased())")
-            let progress = max(progressExact, progressLower)
-            
-            // Check café completion (case-insensitive)
-            let cafeComplete = isCafeCompleted(for: layer.code)
-            
-            // Study complete (90%+) but café not done
-            let needsCafe = progress >= 0.9 && !cafeComplete
-            
-            if needsCafe {
-                print("☕ Layer \(layer.code) needs café: progress=\(Int(progress * 100))%, cafeComplete=\(cafeComplete)")
-            }
-            
-            return needsCafe
-        }
-    }
-    
-    // MARK: - Debug
-    
-    static func printUnlockStatus() {
-        print("🔐 ========== LAYER UNLOCK STATUS (HYBRID MODE) ==========")
-        print("🔐 Within-group: Study 90% unlocks next layer")
-        print("🔐 Between-group: Café completion required for ALL previous group")
-        print("")
-        
-        var lastGroup: String? = nil
-        
-        for layer in LayerMethodCurriculum.allLayersSorted {
-            let code = layer.code
-            let codeLower = code.lowercased()
-            
-            // Detect group changes
-            let currentGroup = LayerMethodCurriculum.group(for: code)
-            if currentGroup?.id != lastGroup {
-                if let groupName = currentGroup?.id {
-                    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-                    print("📚 GROUP: \(groupName.uppercased())")
-                    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-                }
-                lastGroup = currentGroup?.id
-            }
-            
-            // Check progress (both cases)
-            let progressExact = UserDefaults.standard.double(forKey: "layer_progress_\(code)")
-            let progressLower = UserDefaults.standard.double(forKey: "layer_progress_\(codeLower)")
-            let progress = max(progressExact, progressLower)
-            
-            // Check café completion (both cases)
-            let cafeExact = UserDefaults.standard.bool(forKey: "cafe_completed_\(code)")
-            let cafeLower = UserDefaults.standard.bool(forKey: "cafe_completed_\(codeLower)")
-            let cafeComplete = cafeExact || cafeLower
-            
-            // Check if available
-            let isAvailable = isLayerAvailable(code)
-            
-            // Format status
-            let studyStatus = progress >= 0.9 ? "✅" : (progress > 0 ? "🟡 \(Int(progress * 100))%" : "⬜")
-            let cafeStatus = cafeComplete ? "☕✅" : "☕❌"
-            let lockStatus = isAvailable ? "🔓" : "🔒"
-            
-            print("\(lockStatus) \(code.uppercased()): Study \(studyStatus) | Café \(cafeStatus)")
-            
-            // Extra info for locked layers
-            if !isAvailable {
-                if let reason = lockReason(for: code) {
-                    print("   📌 \(reason)")
-                }
-            }
-            
-            // Extra info for layers that need café
-            if progress >= 0.9 && !cafeComplete {
-                print("   ⚠️ Ready for café practice!")
-            }
-        }
-        print("🔐 ======================================================")
     }
     
     // MARK: - Safe Progress Save (FIX: Prevents Re-locking)
@@ -432,74 +221,4 @@ struct CafeLockHelper {
         print("💾 Saved progress for \(layerCode): \(Int(newProgress * 100))%")
     }
     
-    /// Check if a layer has ever been mastered (90%+ at any point)
-    static func wasLayerEverMastered(_ layerCode: String) -> Bool {
-        // Check if progress is 90%+ OR if café was completed (which implies mastery)
-        let progress = UserDefaults.standard.double(forKey: "layer_progress_\(layerCode)")
-        let cafeComplete = isCafeCompleted(for: layerCode)
-        return progress >= 0.9 || cafeComplete
-    }
-}
-
-// MARK: - Café Repair Helper
-
-/// Helper to auto-repair café completions for layers with 90%+ progress
-/// This runs once per app launch to fix any data inconsistencies from reinstalls
-enum CafeRepairHelper {
-    private static var hasRunThisSession = false
-    
-    /// Run repair once per app session
-    static func repairOnceIfNeeded() {
-        guard !hasRunThisSession else { return }
-        hasRunThisSession = true
-        
-        performRepair()
-    }
-    
-    /// Force a repair (can be called from debug menu if needed)
-    static func forceRepair() {
-        performRepair()
-    }
-    
-    private static func performRepair() {
-        print("🔧 ========== CAFÉ REPAIR STARTING ==========")
-        
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        var repairedCount = 0
-        
-        for layer in allLayers {
-            let code = layer.code
-            let codeLower = code.lowercased()
-            
-            // Check progress (both cases)
-            let progressExact = UserDefaults.standard.double(forKey: "layer_progress_\(code)")
-            let progressLower = UserDefaults.standard.double(forKey: "layer_progress_\(codeLower)")
-            let progress = max(progressExact, progressLower)
-            
-            // Check café completion (both cases)
-            let cafeExact = UserDefaults.standard.bool(forKey: "cafe_completed_\(code)")
-            let cafeLower = UserDefaults.standard.bool(forKey: "cafe_completed_\(codeLower)")
-            let cafeCompleted = cafeExact || cafeLower
-            
-            // If progress >= 90% but café not marked complete, REPAIR IT
-            if progress >= 0.9 && !cafeCompleted {
-                print("🔧 REPAIRING: Layer \(code) has \(Int(progress * 100))% progress but café not marked complete")
-                
-                // Mark as completed locally
-                UserDefaults.standard.set(true, forKey: "cafe_completed_\(code)")
-                UserDefaults.standard.set(true, forKey: "cafe_completed_\(codeLower)")
-                
-                repairedCount += 1
-            }
-        }
-        
-        if repairedCount > 0 {
-            UserDefaults.standard.synchronize()
-            print("🔧 ✅ Auto-repaired \(repairedCount) café completions - decks should now unlock!")
-        } else {
-            print("🔧 ✅ No café repairs needed")
-        }
-        
-        print("🔧 ========== CAFÉ REPAIR COMPLETE ==========")
-    }
 }

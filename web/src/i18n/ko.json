@@ -2087,8 +2087,5 @@
 "resume.continue": "이어서 하기",
 "resume.scene_of": "장면 {n}/{total}",
 "resume.welcome_back_lesson": "다시 왔구나! {done} 마쳤어. 이제 {next} 이어서 해 보자.",
-"resume.where_were_we": "자, 어디까지 했더라…?",
-"resume.web.welcome_back_lesson_next": "다시 왔구나! {next} 이어서 해 보자.",
-"resume.web.scene_n": "장면 {n}",
-"resume.web.done_so_far": "지금까지 완료"
+"resume.where_were_we": "자, 어디까지 했더라…?"
 }

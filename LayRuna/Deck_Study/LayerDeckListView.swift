@@ -369,28 +369,6 @@ struct LayerDeckListView: View {
         }
     }
     
-    /// Check if a deck is part of the Layers Method curriculum (not user-created)
-    private func isCurriculumDeck(_ deck: Deck) -> Bool {
-        let title = deck.title.lowercased()
-        
-        // Pattern 1: Matches "layer 3a", "layer 10b", etc.
-        let layerPattern = #"^layer\s*\d+[a-z]"#
-        if title.range(of: layerPattern, options: .regularExpression) != nil {
-            return true
-        }
-        
-        // Pattern 2: Check against all known layer codes
-        for code in LayerMethodCurriculum.allLayerCodes {
-            let layerName = LayerMethodCurriculum.localizedLayerName(for: code).lowercased()
-            if title.hasPrefix("\(code):") || title.hasPrefix("\(code) ") ||
-               title.hasPrefix("layer \(code)") || title.lowercased() == layerName {
-                return true
-            }
-        }
-        
-        return false
-    }
-    
     // MARK: - Open Custom Phrases Deck (single local deck, same study UI as AI deck)
     
     private func openCustomPhrasesDeck() {
@@ -790,12 +768,6 @@ struct LayerGroupSection: View {
         return nil
     }
     
-    private func getPreviousLayer(for layer: Layer) -> Layer? {
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        guard let currentIndex = allLayers.firstIndex(where: { $0.code == layer.code }),
-              currentIndex > 0 else { return nil }
-        return allLayers[currentIndex - 1]
-    }
 }
 
 // MARK: - Layer unlock helper (shared: Decks, Classroom, Café, completion screen)

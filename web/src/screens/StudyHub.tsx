@@ -105,7 +105,7 @@ export default function StudyHub() {
                 <div style={{ fontWeight: 600 }} lang={state.targetLang.code}>{firstForm(dr.expected)}</div>
                 <div className="caption">{dr.front} · {t("drills.you_said", { said: dr.said })}</div>
               </div>
-              <button className="btn btn-ghost" style={{ padding: "8px 12px" }} onClick={() => say(dr.expected, state.targetLang.tts, true)} aria-label={t("drills.listen")}><Volume2 size={20} /></button>
+              <button className="btn btn-ghost" style={{ padding: "8px 12px" }} onClick={() => say(dr.expected, true)} aria-label={t("drills.listen")}><Volume2 size={20} /></button>
               <button className="btn btn-ghost" style={{ padding: "8px 12px" }} onClick={() => removeDrill(dr.expected)} aria-label={t("study_hub.clear_from_drills")}><Check size={20} /></button>
             </div>
           ))}

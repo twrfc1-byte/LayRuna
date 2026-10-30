@@ -369,7 +369,7 @@ function StudySession({ code, deck, restart, review, title, resume }: { code: st
                   <button className="good" onClick={() => selfGrade("good")}><span className="dot"><Check size={18} strokeWidth={3} /></span>{t("study.good")}</button>
                   <button className="easy" onClick={() => selfGrade("easy")}><span className="dot"><Star size={30} fill="currentColor" /></span>{t("study.easy")}</button>
                 </div>
-                <button className="btn btn-sand btn-block" onClick={() => say(expected, answerLang.tts, true)}><RotateCcw size={20} /> {t("study.listen_again")}</button>
+                <button className="btn btn-sand btn-block" onClick={() => say(expected, true)}><RotateCcw size={20} /> {t("study.listen_again")}</button>
               </div>
             )}
 

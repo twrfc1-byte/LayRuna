@@ -63,35 +63,9 @@ struct Deck: Decodable, Identifiable, Sendable {
         self.requiredProgress = requiredProgress
     }
 
-    var completionPct: Int { Int((progress * 100).rounded()) }
-    
     /// Whether this deck meets the unlock threshold (90% by default)
     var isCompleted: Bool {
         progress >= 0.9
     }
     
-    /// Progress needed to unlock next deck (default 90%)
-    static let unlockThreshold: Double = 0.9
-}
-
-// MARK: - Deck with Unlock State
-
-/// Wrapper that includes unlock information based on previous deck
-struct DeckWithUnlockState: Identifiable {
-    let deck: Deck
-    let isUnlocked: Bool
-    let previousDeckTitle: String?
-    let progressNeeded: Double
-    
-    var id: UUID { deck.id }
-    
-    /// How much more progress is needed to unlock (0 if unlocked)
-    var remainingProgress: Double {
-        return max(0, Deck.unlockThreshold - progressNeeded)
-    }
-    
-    /// Percentage needed to unlock (for display)
-    var remainingPercentage: Int {
-        Int((remainingProgress * 100).rounded())
-    }
 }

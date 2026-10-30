@@ -18,9 +18,6 @@ struct SettingsView: View {
     @State private var showChangePassword = false
     @State private var currentPassword = ""
     @State private var newPassword = ""
-    @State private var confirmNewPassword = ""
-    @State private var isChangingPassword = false
-    @State private var changePasswordError: String?
     @State private var showChangePasswordSuccess = false
     
     // Delete Account states
@@ -571,12 +568,6 @@ struct SettingsView: View {
                 }
             }
             .tint(LayRunaDesignSystem.primaryIndigo)
-            .onAppear {
-                ElevenLabsService.shared.setElevenLabsEnabled(useElevenLabs)
-            }
-            .onChange(of: useElevenLabs) { _, enabled in
-                ElevenLabsService.shared.setElevenLabsEnabled(enabled)
-            }
             
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

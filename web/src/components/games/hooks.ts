@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "../../lib/store";
 import { useTutorVoice } from "../../lib/tutorVoice";
-import { speakTutor } from "../../lib/voice";
+import { speakTutorStrict } from "../../lib/voice";
 import { supabase, previewMode } from "../../lib/supabase";
 import type { GameCard } from "../../screens/games/useGameVocab";
 import type { GameBestKey } from "./catalog";
@@ -29,16 +29,15 @@ export function useGameSpeech() {
   const say = useTutorVoice();
   return useCallback(
     (text: string, opts: { slow?: boolean } = {}) => {
-      const lang = state.targetLang.tts;
       const run = opts.slow
         ? (async () => {
             const token = previewMode ? undefined : (await supabase.auth.getSession()).data.session?.access_token;
-            return speakTutor(text, { lang, personalityId: state.tutorId, rate: Math.max(0.5, state.speechRate - 0.3), accessToken: token });
+            return speakTutorStrict(text, { personalityId: state.tutorId, rate: Math.max(0.5, state.speechRate - 0.3), accessToken: token });
           })()
-        : say(text, lang, true);
-      return run.catch(() => undefined);
+        : say(text, true);
+      return run.catch(() => undefined); // no voice → the line is skipped silently
     },
-    [say, state.targetLang.tts, state.tutorId, state.speechRate],
+    [say, state.tutorId, state.speechRate],
   );
 }
 

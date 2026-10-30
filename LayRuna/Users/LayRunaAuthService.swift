@@ -38,20 +38,6 @@ struct LayRunaUser: Equatable, Identifiable {
     let avatarURL: String?
     let createdAt: Date?
     
-    /// User's initials for avatar display
-    var initials: String {
-        if let name = displayName, !name.isEmpty {
-            let parts = name.split(separator: " ")
-            if parts.count >= 2 {
-                return "\(parts[0].prefix(1))\(parts[1].prefix(1))".uppercased()
-            } else {
-                return String(name.prefix(2)).uppercased()
-            }
-        } else if let email = email {
-            return String(email.prefix(2)).uppercased()
-        }
-        return "VX"
-    }
 }
 
 // MARK: - Auth Error

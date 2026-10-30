@@ -10,22 +10,17 @@ import Foundation
 import SwiftUI
 import Combine
 
-struct TutorLessonPreparedPayload: Sendable {
-    let plan: TutorLessonPlan
-    let highlightTerms: [String]
-}
+/// Marks that the post-layer lesson prefetch has been started (LayerStudyView keeps it to know the
+/// lesson can open straight away).
+struct TutorLessonPreparedPayload: Sendable {}
 
 @MainActor
 enum TutorLessonPrefetch {
     /// Called while the layer-complete celebration is visible: starts fetching the brain
-    /// `lesson_plan` so the call opens without a wait. The returned payload is kept for the callers'
-    /// API; the call screen doesn't use the old scripted plan.
+    /// `lesson_plan` so the call opens without a wait.
     static func preparePostLayer(completedLayer: Layer) async -> TutorLessonPreparedPayload {
-        let layer = TutorLessonEligibility.layerWithVocabulary(completedLayer)
-        ClassroomPlanPrefetch.start(layer: layer)
-        let plan = TutorLessonPlanService.deterministicFallbackPlan(layer: layer, preLayer: false)
-        let terms = TutorLessonEligibility.targetVocabulary(from: layer)
-        return TutorLessonPreparedPayload(plan: plan, highlightTerms: terms)
+        ClassroomPlanPrefetch.start(layer: TutorLessonEligibility.layerWithVocabulary(completedLayer))
+        return TutorLessonPreparedPayload()
     }
 }
 
@@ -36,34 +31,20 @@ final class TutorLessonViewModel: ObservableObject {
     /// The layer whose vocabulary the lesson teaches (the previous layer for a pre-layer recap).
     let sourceLayer: Layer
     private let trackingLayerCode: String
-    let prefetched: TutorLessonPreparedPayload?
-    private let entryLayer: Layer?
 
-    /// Post-layer (optionally with prefetch from celebration screen).
-    init(
-        postLayerCompleted completedLayer: Layer,
-        prefetched: TutorLessonPreparedPayload? = nil
-    ) {
+    /// Post-layer lesson.
+    init(postLayerCompleted completedLayer: Layer) {
         self.kind = .postLayer
         let layer = TutorLessonEligibility.layerWithVocabulary(completedLayer)
         self.sourceLayer = layer
         self.trackingLayerCode = layer.code
-        self.prefetched = prefetched
-        self.entryLayer = nil
     }
 
-    /// Pre-layer recap: `previousLayer` vocabulary, `entryLayer` for cache/seen keys.
+    /// Pre-layer recap: `previousLayer` vocabulary, `entryLayer` for the seen key.
     init(preLayerRecap previousLayer: Layer, entryLayer: Layer) {
         self.kind = .preLayer
         self.sourceLayer = TutorLessonEligibility.layerWithVocabulary(previousLayer)
         self.trackingLayerCode = entryLayer.code
-        self.prefetched = nil
-        self.entryLayer = entryLayer
-    }
-
-    /// Exact vocabulary for this lesson's layer (same source as flashcards / curriculum fallback).
-    var lessonVocabularyRecap: [LayerFlashcard] {
-        sourceLayer.flashcards.sorted { $0.sortOrder < $1.sortOrder }
     }
 
     func markSeenImmediately() {

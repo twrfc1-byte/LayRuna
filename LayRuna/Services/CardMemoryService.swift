@@ -129,34 +129,6 @@ final class CardMemoryService: ObservableObject {
         }
     }
     
-    /// Process pending syncs (called periodically)
-    func processPendingSyncs() async {
-        guard !pendingSyncs.isEmpty else { return }
-        
-        isSyncing = true
-        var succeeded: [String] = []
-        
-        for entry in pendingSyncs {
-            do {
-                try await supabase
-                    .from("card_memory")
-                    .insert(entry)
-                    .execute()
-                succeeded.append(entry.id)
-            } catch {
-                // Keep in queue for next attempt
-                print("⚠️ Retry failed for \(entry.cardId): \(error.localizedDescription)")
-            }
-        }
-        
-        // Remove successfully synced entries
-        pendingSyncs.removeAll { succeeded.contains($0.id) }
-        savePendingSyncs()
-        
-        isSyncing = false
-        print("☁️ Processed pending syncs: \(succeeded.count) succeeded, \(pendingSyncs.count) remaining")
-    }
-    
     // MARK: - Restore from Cloud
     
     /// Restore all card memory from Supabase (called on sign in)
@@ -212,25 +184,6 @@ final class CardMemoryService: ObservableObject {
             print("⚠️ Failed to restore card memory: \(error.localizedDescription)")
             lastSyncError = error.localizedDescription
         }
-    }
-    
-    // MARK: - Clear Local Data
-    
-    /// Clear all local card memory (called on sign out)
-    func clearLocalMemory() {
-        let defaults = UserDefaults.standard
-        let allKeys = defaults.dictionaryRepresentation().keys
-        
-        var clearedCount = 0
-        for key in allKeys where key.hasPrefix("card_memory_") {
-            defaults.removeObject(forKey: key)
-            clearedCount += 1
-        }
-        
-        pendingSyncs = []
-        savePendingSyncs()
-        
-        print("🧹 Cleared \(clearedCount) card memory entries")
     }
     
     // MARK: - Pending Sync Persistence

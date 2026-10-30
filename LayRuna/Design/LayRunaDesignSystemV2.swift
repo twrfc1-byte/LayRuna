@@ -25,7 +25,6 @@ struct LayRunaTheme {
     struct Gold {
         static let primary = Color(hex: "87702c")
         static let primaryLight = Color(hex: "a68b4a")
-        static let primaryGlow = Color(hex: "b89850")
         
         static let background = Color(hex: "f8f6f2")
         static let backgroundDeep = Color(hex: "f2efe8")
@@ -42,7 +41,6 @@ struct LayRunaTheme {
     struct Purple {
         static let primary = Color(hex: "044d68")
         static let primaryLight = Color(hex: "066888")
-        static let primaryBlue = Color(hex: "066888")
         
         static let background = Color(hex: "f0f6f8")
         static let backgroundDeep = Color(hex: "e8f4f8")
@@ -91,13 +89,11 @@ struct LayRunaTheme {
     
     // MARK: - Spacing
     struct Spacing {
-        static let xxs: CGFloat = 2
         static let xs: CGFloat = 4
         static let sm: CGFloat = 8
         static let md: CGFloat = 16
         static let lg: CGFloat = 24
         static let xl: CGFloat = 32
-        static let xxl: CGFloat = 48
     }
     
     // MARK: - Corner Radius
@@ -106,98 +102,7 @@ struct LayRunaTheme {
         static let md: CGFloat = 12
         static let lg: CGFloat = 16
         static let xl: CGFloat = 24
-        static let xxl: CGFloat = 32
         static let full: CGFloat = 9999
-    }
-}
-
-// MARK: - Glass Panel Modifier
-
-struct GlassPanelModifier: ViewModifier {
-    var cornerRadius: CGFloat = LayRunaTheme.Radius.lg
-    var borderOpacity: Double = 0.1
-    
-    func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius)
-                            .stroke(Color.white.opacity(borderOpacity), lineWidth: 1)
-                    )
-            )
-    }
-}
-
-// MARK: - Holographic Card Modifier
-
-struct HolographicCardModifier: ViewModifier {
-    var theme: LayRunaTheme.ThemeMode = .purple
-    var cornerRadius: CGFloat = LayRunaTheme.Radius.xl
-    
-    func body(content: Content) -> some View {
-        content
-            .background(
-                ZStack {
-                    // Base gradient
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    theme == .purple ? LayRunaTheme.Purple.surfaceLight : LayRunaTheme.Gold.surface,
-                                    theme == .purple ? LayRunaTheme.Purple.surface.opacity(0.6) : LayRunaTheme.Gold.surface.opacity(0.6)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    
-                    // Border
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
-                }
-            )
-            .shadow(color: Color.black.opacity(0.3), radius: 20, x: 0, y: 10)
-    }
-}
-
-// MARK: - Glow Button Style
-
-struct GlowButtonStyle: ButtonStyle {
-    var theme: LayRunaTheme.ThemeMode = .purple
-    var isSecondary: Bool = false
-    
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(LayRunaTheme.Typography.headline(14))
-            .fontWeight(.bold)
-            .padding(.horizontal, LayRunaTheme.Spacing.lg)
-            .padding(.vertical, LayRunaTheme.Spacing.md)
-            .background(
-                Group {
-                    if isSecondary {
-                        RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
-                            .fill(Color.white.opacity(0.1))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
-                                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
-                            .fill(theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary)
-                            .shadow(
-                                color: (theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary).opacity(0.5),
-                                radius: 15,
-                                x: 0,
-                                y: 5
-                            )
-                    }
-                }
-            )
-            .foregroundColor(isSecondary ? (theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary) : .white)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
-            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
@@ -249,91 +154,6 @@ struct AmbientBackgroundView: View {
     }
 }
 
-// MARK: - Circular Progress View
-
-struct CircularProgressView: View {
-    var progress: Double // 0.0 to 1.0
-    var size: CGFloat = 48
-    var lineWidth: CGFloat = 3
-    var color: Color = LayRunaTheme.Purple.primary
-    var showLabel: Bool = true
-    
-    var body: some View {
-        ZStack {
-            // Background circle
-            Circle()
-                .stroke(Color.white.opacity(0.1), lineWidth: lineWidth)
-            
-            // Progress circle
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(
-                    color,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.5), radius: 4, x: 0, y: 0)
-            
-            // Percentage label
-            if showLabel {
-                Text("\(Int(progress * 100))%")
-                    .font(LayRunaTheme.Typography.mono(10))
-                    .fontWeight(.bold)
-                    .foregroundColor(LayRunaTheme.Purple.textPrimary)
-            }
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-// MARK: - Filter Chip
-
-struct FilterChip: View {
-    let label: String
-    var icon: String? = nil
-    var isSelected: Bool = false
-    var theme: LayRunaTheme.ThemeMode = .purple
-    var action: () -> Void
-    
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: LayRunaTheme.Spacing.xs) {
-                if let icon = icon {
-                    Image(systemName: icon)
-                        .font(LayRunaTheme.Typography.body(14))
-                        .foregroundColor(isSelected ? .white : (theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary))
-                }
-                Text(label)
-                    .font(LayRunaTheme.Typography.caption(14))
-                    .fontWeight(.medium)
-            }
-            .padding(.horizontal, LayRunaTheme.Spacing.md)
-            .padding(.vertical, LayRunaTheme.Spacing.sm)
-            .background(
-                Capsule()
-                    .fill(isSelected ? 
-                          (theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary) :
-                            (theme == .purple ? LayRunaTheme.Purple.surface : LayRunaTheme.Gold.surface))
-                    .overlay(
-                        Capsule()
-                            .stroke(
-                                isSelected ? Color.clear : (theme == .purple ? LayRunaTheme.Purple.textMuted.opacity(0.25) : LayRunaTheme.Gold.textMuted.opacity(0.25)),
-                                lineWidth: 1
-                            )
-                    )
-            )
-            .foregroundColor(isSelected ? .white : LayRunaTheme.Purple.textSecondary)
-            .shadow(
-                color: isSelected ? (theme == .purple ? LayRunaTheme.Purple.primary : LayRunaTheme.Gold.primary).opacity(0.3) : Color.clear,
-                radius: 8,
-                x: 0,
-                y: 4
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - Level Badge
 
 struct LevelBadge: View {
@@ -362,53 +182,7 @@ struct LevelBadge: View {
 // MARK: - View Extensions
 
 extension View {
-    func glassPanel(cornerRadius: CGFloat = LayRunaTheme.Radius.lg) -> some View {
-        modifier(GlassPanelModifier(cornerRadius: cornerRadius))
-    }
     
-    func holographicCard(theme: LayRunaTheme.ThemeMode = .purple) -> some View {
-        modifier(HolographicCardModifier(theme: theme))
-    }
-    
-    /// Use for buttons and tappable elements: ensures VoiceOver gets a clear label; hint and value optional.
-    @ViewBuilder
-    func layRunaAccessibility(label: String, hint: String? = nil, value: String? = nil) -> some View {
-        self
-            .accessibilityLabel(label)
-            .modifier(LayRunaAccessibilityModifier(hint: hint, value: value))
-    }
-}
-
-private struct LayRunaAccessibilityModifier: ViewModifier {
-    let hint: String?
-    let value: String?
-    func body(content: Content) -> some View {
-        content
-            .modifier(OptionalHintModifier(hint: hint))
-            .modifier(OptionalValueModifier(value: value))
-    }
-}
-
-private struct OptionalHintModifier: ViewModifier {
-    let hint: String?
-    func body(content: Content) -> some View {
-        if let h = hint, !h.isEmpty {
-            content.accessibilityHint(h)
-        } else {
-            content
-        }
-    }
-}
-
-private struct OptionalValueModifier: ViewModifier {
-    let value: String?
-    func body(content: Content) -> some View {
-        if let v = value, !v.isEmpty {
-            content.accessibilityValue(v)
-        } else {
-            content
-        }
-    }
 }
 
 // MARK: - Minimum touch target (ADA: 44×44 pt)
@@ -418,36 +192,5 @@ extension View {
     func minTouchTarget() -> some View {
         self.contentShape(Rectangle())
             .frame(minWidth: 44, minHeight: 44)
-    }
-}
-
-// MARK: - Preview
-
-#Preview {
-    ZStack {
-        AmbientBackgroundView(theme: .purple)
-        
-        VStack(spacing: 20) {
-            // Filter chips
-            HStack {
-                FilterChip(label: "All", isSelected: true, action: {})
-                FilterChip(label: "Beginner", action: {})
-                FilterChip(label: "Business", action: {})
-            }
-            
-            // Progress
-            CircularProgressView(progress: 0.48)
-            
-            // Level badge
-            LevelBadge(level: "Level C1")
-            
-            // Buttons
-            Button("button.start_session".localized) {}
-                .buttonStyle(GlowButtonStyle(theme: .purple))
-            
-            Button("button.continue".localized) {}
-                .buttonStyle(GlowButtonStyle(theme: .purple, isSecondary: true))
-        }
-        .padding()
     }
 }

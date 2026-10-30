@@ -555,48 +555,6 @@ struct StudyStatCard: View {
     }
 }
 
-struct StrugglingWordCard: View {
-    let word: LayerFlashcard
-    let onTap: () -> Void
-    var onClear: (() -> Void)? = nil
-    
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onTap) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(word.baseText)
-                            .font(LayRunaTheme.Typography.body(14))
-                            .foregroundColor(LayRunaTheme.Purple.textPrimary)
-                        Text(word.targetText)
-                            .font(LayRunaTheme.Typography.caption(12))
-                            .foregroundColor(LayRunaTheme.Purple.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "arrow.right.circle.fill")
-                        .foregroundColor(LayRunaTheme.Purple.primary)
-                }
-            }
-            .buttonStyle(.plain)
-            
-            if let onClear = onClear {
-                Button(action: onClear) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(LayRunaTheme.Typography.title(22))
-                        .foregroundColor(LayRunaTheme.Purple.textMuted)
-                        .accessibilityLabel("study_hub.clear_from_drills".localized)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: LayRunaTheme.Radius.md)
-                .fill(LayRunaTheme.Purple.surface)
-        )
-    }
-}
-
 struct GameCard: View {
     let game: StudyGame
     let icon: String
@@ -739,8 +697,6 @@ enum StudyGame: String, Identifiable {
     
     var id: String { rawValue }
 }
-
-// MARK: - Placeholder Views
 
 // MARK: - Quick Review View
 

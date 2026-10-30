@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Coffee, Languages, Lightbulb, ListChecks, Lock, Me
 import { tutorById } from "../data/content";
 import { LAYERS } from "../data/curriculum";
 import { langName } from "../data/languages";
-import type { TutorMood } from "../components/TutorAvatar";
+import type { TutorMood } from "../components/LiveTutor";
 import { wordsUsed } from "../lib/tutor";
 import { firstForm, useLayerCards, type Card } from "../lib/cards";
 import { brain, shared, type Correction, type KeyPhrase } from "../lib/brain";
@@ -20,7 +20,7 @@ import { useStore } from "../lib/store";
 import { CallComposer, CallStatus, PronunciationWords } from "../components/Call";
 import Rich from "../components/Rich";
 
-const TutorAvatar = lazy(() => import("../components/LiveTutor"));
+const LiveTutor = lazy(() => import("../components/LiveTutor"));
 
 export default function Cafe() {
   const t = useT();
@@ -71,7 +71,7 @@ function CafeSession({ code, vocab, picker }: { code: string; vocab: Card[]; pic
   const brainBase = useMemo(() => shared(state, code, vocab), [code, vocab.length, state.tutorId, state.baseLang.tts, state.targetLang.tts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const voice = useCallback(async () => ({
-    lang: state.targetLang.tts, personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate,
+    personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate,
     accessToken: previewMode ? undefined : (await supabase.auth.getSession()).data.session?.access_token,
   }), [state.tutorId, state.speechRate, state.targetLang.tts]);
   const [engine, snap] = useConversation({ locale: target.tts, voice, scoreFreeTurns: true });
@@ -328,7 +328,7 @@ function CafeSession({ code, vocab, picker }: { code: string; vocab: Card[]; pic
 
       <div className={`call-presence large ${completed ? "complete" : ""}`} aria-hidden>
         <Suspense fallback={<div className="cafe-scene"><span className="avatar">{tutor.emoji}</span></div>}>
-          <TutorAvatar personalityId={tutor.id} mood={mood} height={280} background="cafe" />
+          <LiveTutor personalityId={tutor.id} mood={mood} height={280} />
         </Suspense>
       </div>
       <CallStatus snap={snap} />

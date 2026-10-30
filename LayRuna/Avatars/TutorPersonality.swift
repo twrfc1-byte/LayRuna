@@ -26,20 +26,4 @@ struct TutorPersonality: Identifiable, Codable, Equatable {
 /// Helper mapping from personality → avatar style.
 /// Centralized so Study + Café always show the same look for a given tutor.
 extension TutorPersonality {
-    var defaultAvatarStyle: TutorAvatarStyle {
-        switch id {
-        case "friendly":
-            return .cartoon
-        case "direct":
-            return .classic
-        case "playful":
-            return .pixel
-        case "calm":
-            return .minimalist
-        case "business":
-            return .realistic
-        default:
-            return .classic
-        }
-    }
 }

@@ -9,6 +9,9 @@ so interpolation leaves raw braces on screen. Repairs, per key, against English:
   - placeholders English doesn't have → dropped
   - English placeholders missing from the translation → key removed (falls back to English)
 
+Web-only strings belong in web/src/i18n/web.ts. A key that exists in web/src/i18n/{lang}.json but
+in no iOS file is kept (and listed) rather than silently dropped.
+
 Usage (from the repo root):
   python3 web/scripts/sync_strings.py          # copy iOS strings → web/src/i18n, repaired
   python3 web/scripts/sync_strings.py --ios    # repair LayRuna/Resources/strings*_{lang}.json in place
@@ -49,6 +52,7 @@ def main() -> None:
     ios = "--ios" in sys.argv
     report: list = []
     families = ["strings", "strings_tutorial"]
+    before = {} if ios else {lang: load(DST / f"{lang}.json") for lang in LANGS if (DST / f"{lang}.json").exists()}
     for fam in families:
         en = load(SRC / f"{fam}_en.json")
         for lang in LANGS:
@@ -65,8 +69,17 @@ def main() -> None:
                 merged = json.loads(out.read_text(encoding="utf-8")) if fam != "strings" and out.exists() else {}
                 merged.update(fixed)
                 out.write_text(json.dumps(merged, ensure_ascii=False, indent=0), encoding="utf-8")
-    for lang, key, action, before, after in report:
-        print(f"{lang}\t{key}\t{action}\n\t- {before}\n\t+ {after}")
+    for lang, old in before.items():
+        out = DST / f"{lang}.json"
+        merged = load(out)
+        ios_keys = {k for fam in families if (SRC / f"{fam}_{lang}.json").exists() for k in load(SRC / f"{fam}_{lang}.json")}
+        kept = {k: v for k, v in old.items() if k not in ios_keys}
+        if kept:
+            merged.update(kept)
+            out.write_text(json.dumps(merged, ensure_ascii=False, indent=0), encoding="utf-8")
+            print(f"{lang}\tkept {len(kept)} web-only key(s) (move them to web/src/i18n/web.ts): {', '.join(kept)}")
+    for lang, key, action, was, now in report:
+        print(f"{lang}\t{key}\t{action}\n\t- {was}\n\t+ {now}")
     print(f"{len(report)} strings repaired ({'iOS Resources, in place' if ios else 'web/src/i18n'})")
 
 

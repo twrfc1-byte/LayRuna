@@ -19,15 +19,6 @@ enum PlacementDifficulty: Int, Comparable {
 
 // MARK: - Master Question Bank (Base / Target Agnostic)
 
-/// Staircase placement: tests full range L1→L5. 4 per level = 20 total. Questions get progressively harder; L1 is recognition-only (max placement L2); L4/L5 include "Say the following:" production tasks.
-enum StaircaseLevel: Int, CaseIterable {
-    case level1 = 1  // 4 questions — recognition only (listen, translate single words)
-    case level2 = 2  // 4 questions — simple grammar, vocab, short reading
-    case level3 = 3  // 4 questions — listening/vocab + "Say the following" short phrase + grammar
-    case level4 = 4  // 4 questions — grammar (tense), listening, reading inference, "Say the following" sentence
-    case level5 = 5  // 4 questions — reading detail, grammar, listening, "Say the following" longer phrase
-}
-
 struct MasterPlacementQuestion {
     let id: String
     let type: QuestionType
@@ -393,32 +384,6 @@ actor UniversalAssessmentQuestionGenerator {
         
         print("✅ Generated \(questions.count) universal questions (easy → medium → hard)")
         return questions
-    }
-    
-    /// Returns a pool of questions grouped by difficulty for adaptive assessment.
-    /// More questions in each tier = harder assessment and better level discrimination.
-    static func generateQuestionPool(
-        baseLanguageCode: String,
-        targetLanguageCode: String
-    ) async -> (easy: [AssessmentQuestion], medium: [AssessmentQuestion], hard: [AssessmentQuestion]) {
-        let baseLang = String(baseLanguageCode.prefix(2)).lowercased()
-        let targetLang = String(targetLanguageCode.prefix(2)).lowercased()
-        
-        var easy: [AssessmentQuestion] = []
-        var medium: [AssessmentQuestion] = []
-        var hard: [AssessmentQuestion] = []
-        
-        for master in masterQuestions {
-            let q = await generateQuestion(from: master, baseLang: baseLang, targetLang: targetLang)
-            switch master.difficulty {
-            case .easy: easy.append(q)
-            case .medium: medium.append(q)
-            case .hard: hard.append(q)
-            }
-        }
-        
-        print("✅ Adaptive pool: \(easy.count) easy, \(medium.count) medium, \(hard.count) hard")
-        return (easy, medium, hard)
     }
     
     /// Staircase assessment: full range L1→L5. 4 + 4 + 4 + 4 + 4 = 20 questions.

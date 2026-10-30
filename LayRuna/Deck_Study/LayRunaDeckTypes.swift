@@ -26,10 +26,6 @@ struct DeckDisplayModel: Identifiable {
         return Double(masteredCards) / Double(totalCards)
     }
     
-    var progressText: String {
-        "\(masteredCards)/\(totalCards) Cards Mastered"
-    }
-    
     var isNew: Bool {
         masteredCards == 0
     }

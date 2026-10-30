@@ -1,6 +1,6 @@
 // LayRuna Logo Guide: olive #87702c + blue #044d68, logo type Ofelia Display
 // Bold, tagline "LAYER. LEARN. REMEMBER." The artwork files are the iOS assets
-// (LayRunaLogoFull, AppIcon); the mark is a vector trace of the icon.
+// (LayRunaLogoFull); the mark is a vector trace of the icon.
 
 /** Full lockup: mark + LAYRUNA + tagline (LayRunaFullLogo). */
 export function LogoFull({ width = 200 }: { width?: number }) {
@@ -17,17 +17,4 @@ export function LogoMark({ size = 32, mono }: { size?: number; mono?: "white" | 
       <path fill={blue} d="M290 378L517 152C600 70 760 80 822 190C872 280 852 362 800 420L738 483L942 688H797L594 485L722 356C762 316 757 247 717 216C677 186 621 190 591 218L362 450Z" />
     </svg>
   );
-}
-
-/** App-icon tile from the logo guide: white lockup on blue or olive. */
-export function AppIcon({ size = 44, tone = "blue" }: { size?: number; tone?: "blue" | "olive" }) {
-  return (
-    <span className={`app-icon ${tone}`} style={{ width: size, height: size, borderRadius: size * 0.22 }} aria-hidden>
-      <img src="/brand/icon.png" alt="" style={{ width: "78%", height: "78%" }} />
-    </span>
-  );
-}
-
-export function Tagline() {
-  return <div className="tagline">LAYER. LEARN. REMEMBER.</div>;
 }

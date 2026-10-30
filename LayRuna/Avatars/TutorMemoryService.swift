@@ -130,73 +130,6 @@ struct TutorMemory: Codable {
     var conversationHighlights: [String] = []
     var familyInfo: String?
     var location: String?
-    
-    // MARK: - Computed Properties
-    
-    var hasMemories: Bool {
-        return studentName != nil ||
-               !interests.isEmpty ||
-               occupation != nil ||
-               !learningGoals.isEmpty ||
-               !personalNotes.isEmpty ||
-               familyInfo != nil ||
-               location != nil
-    }
-    
-    var formattedSessionCount: String {
-        switch sessionCount {
-        case 0: return "first"
-        case 1: return "second"
-        case 2: return "third"
-        case 3...5: return "a few"
-        case 6...15: return "several"
-        default: return "many"
-        }
-    }
-    
-    /// Returns a formatted memory context string for AI prompts
-    func buildContextString() -> String {
-        var lines: [String] = []
-        
-        if let name = studentName, !name.isEmpty {
-            lines.append("• Name: \(name)")
-        }
-        
-        if let occupation = occupation, !occupation.isEmpty {
-            lines.append("• Works as: \(occupation)")
-        }
-        
-        if let location = location, !location.isEmpty {
-            lines.append("• Lives in/from: \(location)")
-        }
-        
-        if let family = familyInfo, !family.isEmpty {
-            lines.append("• Family: \(family)")
-        }
-        
-        if !interests.isEmpty {
-            lines.append("• Interests: \(interests.joined(separator: ", "))")
-        }
-        
-        if !learningGoals.isEmpty {
-            lines.append("• Learning goals: \(learningGoals.joined(separator: ", "))")
-        }
-        
-        if !preferredTopics.isEmpty {
-            lines.append("• Likes to discuss: \(preferredTopics.joined(separator: ", "))")
-        }
-        
-        if !conversationHighlights.isEmpty {
-            let recent = conversationHighlights.suffix(3)
-            lines.append("• Past conversation notes: \(recent.joined(separator: "; "))")
-        }
-        
-        if let lastSummary = lastSessionSummary, !lastSummary.isEmpty {
-            lines.append("• Last session: \(lastSummary)")
-        }
-        
-        return lines.isEmpty ? "This is your first meeting! Get to know them." : lines.joined(separator: "\n")
-    }
 }
 
 // MARK: - TutorMemoryService
@@ -334,32 +267,6 @@ class TutorMemoryService: ObservableObject {
     func recordLocation(_ location: String) {
         memory.location = location.trimmingCharacters(in: .whitespaces)
         saveMemory()
-    }
-    
-    func recordPersonalDetail(key: String, value: String) {
-        memory.personalNotes[key] = value
-        saveMemory()
-    }
-    
-    func addConversationHighlight(_ highlight: String) {
-        memory.conversationHighlights.append(highlight)
-        if memory.conversationHighlights.count > 10 {
-            memory.conversationHighlights.removeFirst()
-        }
-        saveMemory()
-    }
-    
-    func recordPreferredTopic(_ topic: String) {
-        let cleaned = topic.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !cleaned.isEmpty else { return }
-        
-        if !memory.preferredTopics.contains(where: { $0.lowercased() == cleaned }) {
-            memory.preferredTopics.append(topic.trimmingCharacters(in: .whitespaces))
-            if memory.preferredTopics.count > 8 {
-                memory.preferredTopics.removeFirst()
-            }
-            saveMemory()
-        }
     }
     
     // MARK: - Session Tracking
@@ -538,30 +445,6 @@ class TutorMemoryService: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= 2 && trimmed.count <= 20 else { return false }
         return trimmed.allSatisfy { $0.isLetter }
-    }
-    
-    // MARK: - Session Summary Generation
-    
-    func generateSessionSummary(from messages: [(role: String, content: String)]) -> String {
-        var topics: Set<String> = []
-        
-        for message in messages where message.role == "user" {
-            let words = message.content.lowercased().components(separatedBy: .whitespaces)
-            
-            let topicKeywords = ["playa", "beach", "trabajo", "work", "familia", "family",
-                                 "comida", "food", "viaje", "travel", "música", "music",
-                                 "película", "movie", "libro", "book", "deporte", "sport",
-                                 "casa", "house", "amigo", "friend", "tiempo", "weather"]
-            
-            for keyword in topicKeywords {
-                if words.contains(keyword) {
-                    topics.insert(keyword)
-                }
-            }
-        }
-        
-        let topicList = topics.isEmpty ? "general conversation" : topics.joined(separator: ", ")
-        return "Practiced vocabulary through conversation about \(topicList). Session \(memory.sessionCount + 1)."
     }
     
     // MARK: - Supabase Sync

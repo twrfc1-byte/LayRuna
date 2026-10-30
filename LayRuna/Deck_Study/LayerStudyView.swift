@@ -55,7 +55,6 @@ private struct LayerStudyPreLayerLessonSheet: View {
 
 private struct LayerStudyPostLayerLessonSheet: View {
     let layer: Layer
-    let prefetched: TutorLessonPreparedPayload?
     let onContinue: () -> Void
     let onPracticeVocabulary: () -> Void
     let onPracticeCafe: () -> Void
@@ -63,18 +62,16 @@ private struct LayerStudyPostLayerLessonSheet: View {
 
     init(
         layer: Layer,
-        prefetched: TutorLessonPreparedPayload?,
         onContinue: @escaping () -> Void,
         onPracticeVocabulary: @escaping () -> Void,
         onPracticeCafe: @escaping () -> Void
     ) {
         self.layer = layer
-        self.prefetched = prefetched
         self.onContinue = onContinue
         self.onPracticeVocabulary = onPracticeVocabulary
         self.onPracticeCafe = onPracticeCafe
         _viewModel = StateObject(
-            wrappedValue: TutorLessonViewModel(postLayerCompleted: layer, prefetched: prefetched)
+            wrappedValue: TutorLessonViewModel(postLayerCompleted: layer)
         )
     }
 
@@ -327,7 +324,6 @@ struct LayerStudyView: View {
             .fullScreenCover(isPresented: $showPostLayerTutorLesson) {
                 LayerStudyPostLayerLessonSheet(
                     layer: layer,
-                    prefetched: postLessonPrefetched,
                     onContinue: {
                         showPostLayerTutorLesson = false
                         if openCafeAfterPostLesson {

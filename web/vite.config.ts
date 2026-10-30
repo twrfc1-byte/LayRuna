@@ -31,22 +31,12 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,jpg,webp,woff2}"],
-        globIgnores: ["**/avatars/**", "**/*.glb"],
+        globIgnores: ["**/avatars/**"], // tutor portraits load on demand
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/auth\//, /^\/api\//],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
-          {
-            // Avatar models: large, rarely change — cache on first use.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/avatars\/.+\.glb$/.test(url.pathname),
-            handler: "CacheFirst",
-            options: {
-              cacheName: "avatars",
-              expiration: { maxEntries: 10, maxAgeSeconds: 30 * DAY },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
           {
             // Deck/card content: shared, read-mostly — serve cached, refresh in background.
             urlPattern: new RegExp(`^${esc(SUPABASE)}/rest/v1/(decks|cards)(\\?.*|/.*)?$`),

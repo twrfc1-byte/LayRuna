@@ -175,10 +175,8 @@ h1, h2, h3 { margin: 0; }
 .btn-ghost:hover { filter: brightness(0.97); }
 .btn-soft { background: #cdd8dc; color: var(--text); border: 1px solid rgba(4,77,104,0.18); }
 .btn-sand { background: #cfcdbd; color: var(--text); }
-.btn-white { background: white; color: var(--blue); }
 .btn-block { width: 100%; }
 .btn-lg { min-height: 58px; font-size: 19px; border-radius: 18px; }
-.btn-pill { border-radius: 99px; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
 .link-btn { background: none; border: 0; color: var(--blue); font-size: 17px; padding: 8px 0; min-height: 44px; }
 .theme-gold .link-btn { color: var(--olive); }
@@ -332,10 +330,6 @@ table.plain td { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
 /* ---------- Brand ---------- */
 .tagline { font-family: var(--brand-font); font-weight: 700; letter-spacing: 0.16em; color: var(--olive); font-size: 12px; }
 .wordmark { font-family: var(--brand-font); font-weight: 700; letter-spacing: 3px; color: var(--blue); }
-.app-icon { display: inline-grid; place-items: center; flex-shrink: 0; box-shadow: 0 4px 12px rgba(4, 77, 104, 0.2); }
-.app-icon.blue { background: var(--blue); }
-.app-icon.olive { background: var(--olive); }
-.app-icon img { filter: brightness(0) invert(1); object-fit: contain; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; text-align: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--primary) 20%, transparent); border-top-color: var(--primary); animation: spin 0.9s linear infinite; margin: 20px auto 12px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -364,7 +358,6 @@ table.plain td { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
 .phrase-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hairline); }
 .phrase-list li:first-child { border-top: 0; }
 .spin { animation: spin 0.9s linear infinite; }
-@media (max-width: 520px) { .hide-sm { display: none; } }
 
 /* Study hub */
 .hub-hero { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 22px; padding: 6px; background: var(--grad-button); color: white; box-shadow: 0 10px 30px rgba(4,77,104,0.18); }

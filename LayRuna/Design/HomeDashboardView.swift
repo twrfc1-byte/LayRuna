@@ -621,7 +621,6 @@ class HomeDashboardViewModel: ObservableObject {
     @Published var tutorTips: [TutorTip] = []
     
     // Navigation
-    @Published var showProfile: Bool = false
     @Published var showCafe: Bool = false
     
     // Services
@@ -728,12 +727,6 @@ class HomeDashboardViewModel: ObservableObject {
         print("✅ Goal tasks loaded: \(tasks.count) tasks")
     }
     
-    private func todayDateKey() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
-    }
-    
     func loadTutorTips() {
         var tips: [TutorTip] = []
         
@@ -770,55 +763,6 @@ class HomeDashboardViewModel: ObservableObject {
         ))
         
         tutorTips = Array(tips.prefix(3))
-    }
-    
-    func addXP(_ amount: Int) {
-        totalXP += amount
-        UserDefaults.standard.set(totalXP, forKey: "LayRuna_total_xp")
-        UserDefaults.standard.set(Date(), forKey: "LayRuna_last_activity")
-        
-        let defaults = UserDefaults.standard
-        let lastDate = defaults.object(forKey: "LayRuna_last_streak_date") as? Date ?? Date.distantPast
-        if !Calendar.current.isDate(lastDate, inSameDayAs: Date()) {
-            streakDays += 1
-            defaults.set(streakDays, forKey: "LayRuna_streak_days")
-            defaults.set(Date(), forKey: "LayRuna_last_streak_date")
-        }
-        
-        // ✅ FIX: Recalculate level based on layers completed, not XP
-        let allLayers = LayerMethodCurriculum.allLayersSorted
-        var completedLayers = 0
-        for layer in allLayers {
-            let progress = defaults.double(forKey: "layer_progress_\(layer.code)")
-            if progress >= 0.9 {
-                completedLayers += 1
-            }
-        }
-        let newLevel = max(1, completedLayers)
-        if newLevel > currentLevel {
-            currentLevel = newLevel
-            levelTitle = levelTitleForLevel(currentLevel)
-        }
-        
-        let xpForCurrentLevel = xpRequiredForLevel(currentLevel)
-        let xpForNextLevel = xpRequiredForLevel(currentLevel + 1)
-        let xpIntoLevel = totalXP - xpForCurrentLevel
-        let xpNeededForLevel = max(1, xpForNextLevel - xpForCurrentLevel)
-        levelProgress = min(1.0, Double(xpIntoLevel) / Double(xpNeededForLevel))
-        xpToNextLevel = xpForNextLevel - totalXP
-        currentXP = totalXP
-    }
-    
-    private func calculateLevel(from xp: Int) -> Int {
-        var level = 1
-        var xpRequired = 0
-        while xpRequired <= xp {
-            xpRequired += 100 + (level * 50)
-            if xpRequired <= xp {
-                level += 1
-            }
-        }
-        return level
     }
     
     private func xpRequiredForLevel(_ level: Int) -> Int {
@@ -972,10 +916,6 @@ class HomeDashboardViewModel: ObservableObject {
         }
     }
     
-    func openCafe() {
-        showCafe = true
-    }
-    
     func refresh() async {
         await ProgressService.shared.loadProgress()
         loadUserData()
@@ -1002,17 +942,6 @@ struct AIDeckGeneratorSheet: View {
         case "l4", "l5", "l2a", "l2b": return "intermediate"
         default: return "beginner"
         }
-    }
-    
-    private var userBaseLang: String {
-        UserDefaults.standard.string(forKey: "baseLanguageName") ?? "English"
-    }
-    
-    /// Target language code for API (e.g. "es", "fr"). Two-letter from settings.
-    private var userTargetLang: String {
-        if let db = UserDefaults.standard.string(forKey: "targetLanguageDbCode"), !db.isEmpty { return db }
-        let full = UserDefaults.standard.string(forKey: "targetLanguageCode") ?? "es-ES"
-        return String(full.prefix(2))
     }
     
     /// Target language display name for API (e.g. "Spanish", "French").

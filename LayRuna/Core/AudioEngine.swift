@@ -81,8 +81,6 @@ final class AudioEngine: ObservableObject {
             try session.setCategory(.playAndRecord, mode: .default, options: options)
         }
         try session.setActive(true)
-        // While the new engine runs, legacy code must never deactivate the session.
-        LiveAudioSession.setHeld(true)
         try startEngineIfNeeded()
     }
 
@@ -415,7 +413,7 @@ nonisolated enum AudioDecoding {
     /// Decodes tutor audio into a buffer in `format`. Accepts compressed files (MP3/M4A/WAV) or
     /// raw 16 kHz mono s16le PCM (what the server returns while the live tutor is on screen).
     static func buffer(from data: Data, as format: AVAudioFormat) throws -> AVAudioPCMBuffer {
-        if ElevenLabsService.isRawPCM(data) { return try convert(pcm16k: data, to: format) }
+        if isRawPCM(data) { return try convert(pcm16k: data, to: format) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tts-\(UUID().uuidString).audio")
         try data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -426,6 +424,16 @@ nonisolated enum AudioDecoding {
         }
         try file.read(into: src)
         return try resample(src, to: format)
+    }
+
+    /// Raw PCM from the server has no container header (MP3 starts with ID3/frame sync, WAV with RIFF).
+    static func isRawPCM(_ data: Data) -> Bool {
+        guard data.count >= 4 else { return false }
+        let b = [UInt8](data.prefix(4))
+        if b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33 { return false }      // "ID3"
+        if b[0] == 0xFF && (b[1] & 0xE0) == 0xE0 { return false }             // MP3 frame
+        if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 { return false } // "RIFF"
+        return true
     }
 
     static func convert(pcm16k: Data, to format: AVAudioFormat) throws -> AVAudioPCMBuffer {
@@ -457,7 +465,15 @@ nonisolated enum AudioDecoding {
     }
 
     /// 16 kHz mono s16le PCM → WAV (Azure Speech REST input).
-    static func wav(pcm16k pcm: Data) -> Data { ElevenLabsService.wav(fromPCM16k: pcm) }
+    static func wav(pcm16k pcm: Data) -> Data {
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append("RIFF".data(using: .ascii)!); u32(UInt32(36 + pcm.count)); d.append("WAVE".data(using: .ascii)!)
+        d.append("fmt ".data(using: .ascii)!); u32(16); u16(1); u16(1); u32(16_000); u32(32_000); u16(2); u16(16)
+        d.append("data".data(using: .ascii)!); u32(UInt32(pcm.count)); d.append(pcm)
+        return d
+    }
 
     /// 16 kHz mono s16le PCM → M4A/AAC file data (server Whisper fallback input).
     static func m4a(pcm16k pcm: Data) throws -> Data {

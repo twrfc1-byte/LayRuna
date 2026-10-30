@@ -34,19 +34,6 @@ enum FluencyLevel: String, CaseIterable, Codable {
         }
     }
 
-    /// 0–10 for Café prompt scaling (language-agnostic)
-    var promptScale: Int {
-        switch self {
-        case .beginner: return 1
-        case .elementary: return 2
-        case .preIntermediate: return 4
-        case .intermediate: return 5
-        case .upperIntermediate: return 6
-        case .advanced: return 8
-        case .fluent: return 10
-        }
-    }
-
     static func from(score: Int) -> FluencyLevel {
         switch score {
         case ..<15: return .beginner
@@ -112,11 +99,6 @@ final class FluencyService: ObservableObject {
 
     @Published private(set) var last7Days: [FluencyDay] = []
     @Published private(set) var last30Days: [FluencyDay] = []
-
-    /// 0–10 for Café prompts (derived from currentScore)
-    var fluencyLevelForCafePrompt: Int {
-        currentLevel.promptScale
-    }
 
     private init() {
         loadTrend()

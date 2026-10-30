@@ -2087,8 +2087,5 @@
 "resume.continue": "Continua",
 "resume.scene_of": "Escena {n} de {total}",
 "resume.welcome_back_lesson": "Hola de nou! Ja havíem fet {done}. Continuem amb {next}.",
-"resume.where_were_we": "Bé, per on anàvem…?",
-"resume.web.welcome_back_lesson_next": "Hola de nou! Continuem amb {next}.",
-"resume.web.scene_n": "Escena {n}",
-"resume.web.done_so_far": "Fet fins ara"
+"resume.where_were_we": "Bé, per on anàvem…?"
 }

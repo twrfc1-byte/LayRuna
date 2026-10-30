@@ -14,32 +14,15 @@ enum LocalProgressStore {
     static func layerProgress(_ layerCode: String) -> Double {
         defaults.double(forKey: "layer_progress_\(layerCode)")
     }
-    static func setLayerProgress(_ layerCode: String, _ value: Double) {
-        defaults.set(value, forKey: "layer_progress_\(layerCode)")
-    }
     
     static func layerCardIndex(_ layerCode: String) -> Int {
         defaults.integer(forKey: "layer_cardIndex_\(layerCode)")
-    }
-    static func setLayerCardIndex(_ layerCode: String, _ value: Int) {
-        defaults.set(value, forKey: "layer_cardIndex_\(layerCode)")
-    }
-    
-    static func layerStrugglingWords(_ layerCode: String) -> [String] {
-        (defaults.array(forKey: "layer_struggling_\(layerCode)") as? [String]) ?? []
-    }
-    static func setLayerStrugglingWords(_ layerCode: String, _ value: [String]) {
-        defaults.set(value, forKey: "layer_struggling_\(layerCode)")
     }
     
     // MARK: - Café completion
     static func cafeCompleted(_ layerCode: String) -> Bool {
         defaults.bool(forKey: "cafe_completed_\(layerCode)") ||
         defaults.bool(forKey: "cafe_completed_\(layerCode.lowercased())")
-    }
-    static func setCafeCompleted(_ layerCode: String, _ value: Bool) {
-        defaults.set(value, forKey: "cafe_completed_\(layerCode)")
-        defaults.set(value, forKey: "cafe_completed_\(layerCode.lowercased())")
     }
 
     // MARK: - Classroom lesson completion
@@ -61,21 +44,10 @@ enum LocalProgressStore {
         get { defaults.integer(forKey: "LayRuna_streak_days") }
         set { defaults.set(newValue, forKey: "LayRuna_streak_days") }
     }
-    static var lastActivityDate: Date? {
-        get { defaults.object(forKey: "LayRuna_last_activity") as? Date }
-        set { defaults.set(newValue, forKey: "LayRuna_last_activity") }
-    }
-    static var lastCompletedLayerCode: String? {
-        get { defaults.string(forKey: "LayRuna_last_completed_layer") }
-        set { defaults.set(newValue, forKey: "LayRuna_last_completed_layer") }
-    }
     
     // MARK: - Layer accuracy (for persistence)
     static func layerAccuracy(_ layerCode: String) -> Double {
         defaults.double(forKey: "layer_accuracy_\(layerCode)")
-    }
-    static func setLayerAccuracy(_ layerCode: String, _ value: Double) {
-        defaults.set(value, forKey: "layer_accuracy_\(layerCode)")
     }
     
     static func synchronize() {

@@ -60,20 +60,4 @@ final class DeckRepository {
         return try await fetchCards(deckId: deckId)
     }
 
-    /// Lightweight card result (front, back only) for vocabulary/café use.
-    struct CardFrontBack: Decodable {
-        let front: String
-        let back: String
-    }
-
-    /// Fetch only front/back for a deck (e.g. café vocabulary).
-    func fetchCardsFrontBack(deckId: UUID) async throws -> [CardFrontBack] {
-        let cards: [CardFrontBack] = try await client
-            .from("cards")
-            .select("front, back")
-            .eq("deck_id", value: deckId.uuidString)
-            .execute()
-            .value
-        return cards
-    }
 }

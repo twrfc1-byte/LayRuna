@@ -85,6 +85,3 @@ export function useIsOffline(): boolean {
   }, []);
   return offline;
 }
-
-/** Alias matching the requested name. */
-export const isOffline = useIsOffline;

@@ -37,7 +37,6 @@ class LearningTracker: ObservableObject {
     
     // MARK: - Private Properties
     
-    private var studyStartTime: Date?
     private var cancellables = Set<AnyCancellable>()
     
     // MARK: - Keys
@@ -150,29 +149,6 @@ class LearningTracker: ObservableObject {
         print("📘 Recorded lesson completed (today: \(todaysLessonsCompleted))")
     }
     
-    /// Call when user starts a study session (for time tracking)
-    func startStudySession() {
-        studyStartTime = Date()
-        print("⏱️ Study session started")
-    }
-    
-    /// Call when user ends a study session
-    func endStudySession() {
-        guard let startTime = studyStartTime else { return }
-        
-        let minutes = Int(Date().timeIntervalSince(startTime) / 60)
-        let actualMinutes = max(minutes, 1) // At least 1 minute
-        
-        todaysStudyMinutes += actualMinutes
-        totalStudyMinutes += actualMinutes  // NEW: Accumulate total
-        
-        saveTodaysProgress()
-        saveTotalProgress()  // NEW: Save total minutes
-        studyStartTime = nil
-        
-        print("⏱️ Study session ended: \(minutes) minutes (total: \(totalStudyMinutes))")
-    }
-    
     /// Call to check and update streak
     func updateStreak() {
         let lastStudyDate = UserDefaults.standard.string(forKey: "last_study_date") ?? ""
@@ -207,13 +183,6 @@ class LearningTracker: ObservableObject {
     }
     
     // MARK: - Query Methods
-    
-    /// Check if user has completed their daily goal
-    func isDailyGoalComplete(wordsTarget: Int, gamesTarget: Int, cafeTarget: Int) -> Bool {
-        return todaysWordsStudied >= wordsTarget &&
-               todaysGamesPlayed >= gamesTarget &&
-               todaysCafeSessions >= cafeTarget
-    }
     
     /// Reset today's progress (e.g. when user first enters app after onboarding so they don't see stale counts)
     func resetTodaysProgress() {
@@ -336,18 +305,6 @@ class LearningTracker: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
-    }
-    
-    // MARK: - Debug
-    
-    func debugPrintStatus() {
-        print("""
-        📊 LearningTracker Status:
-           Today: \(todaysWordsStudied) words, \(todaysGamesPlayed) games, \(todaysCafeSessions) cafés, \(todaysStudyMinutes) min
-           Week: \(weeklyWordsStudied) words, \(weeklyGamesPlayed) games, \(weeklyCafeSessions) cafés, \(weeklyLessonsCompleted) lessons
-           Total: \(totalWordsLearned) words learned
-           Streak: \(currentStreak) days
-        """)
     }
 }
 

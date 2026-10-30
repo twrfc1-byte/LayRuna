@@ -40,18 +40,6 @@ final class VocabularyRepository {
             .execute()
     }
 
-    func loadUsedWordTexts(userId: String) async throws -> [String] {
-        struct Row: Codable { let word_text: String }
-        let rows: [Row] = try await client
-            .from("vocabulary_progress")
-            .select("word_text")
-            .eq("user_id", value: userId)
-            .eq("was_used", value: true)
-            .execute()
-            .value
-        return rows.map(\.word_text)
-    }
-
     func getWordStats(wordText: String, userId: String) async throws -> (timesPracticed: Int, lastPracticed: Date?)? {
         struct Row: Codable {
             let times_practiced: Int?

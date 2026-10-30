@@ -82,9 +82,12 @@ final class VoiceService {
 
     // MARK: Fetch + cache
 
+    /// Settings → speech speed slider (`@AppStorage("speechRate")`, 0.3…0.7).
+    private static let speechRateKey = "speechRate"
+
     private var speed: Double {
         // Settings slider 0.3…0.7 → ElevenLabs speed 0.8…1.1 (same mapping as the web app).
-        let raw = UserDefaults.standard.double(forKey: ElevenLabsService.speechRateKey)
+        let raw = UserDefaults.standard.double(forKey: Self.speechRateKey)
         let rate = raw == 0 ? 0.5 : min(max(raw, 0.3), 0.7)
         return ((0.8 + (rate - 0.3) / 0.4 * 0.3) * 100).rounded() / 100
     }

@@ -2087,8 +2087,5 @@
 "resume.continue": "继续",
 "resume.scene_of": "第 {n} 场，共 {total} 场",
 "resume.welcome_back_lesson": "欢迎回来！我们已经完成了{done}。接着学{next}吧。",
-"resume.where_were_we": "那么，我们说到哪儿了……？",
-"resume.web.welcome_back_lesson_next": "欢迎回来！接着学{next}吧。",
-"resume.web.scene_n": "第 {n} 场",
-"resume.web.done_so_far": "已完成"
+"resume.where_were_we": "那么，我们说到哪儿了……？"
 }

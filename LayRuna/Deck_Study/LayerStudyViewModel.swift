@@ -28,14 +28,6 @@ enum SRSGrade {
     case good    // Knew it with effort - normal interval
     case easy    // Knew it instantly - longer interval
     
-    var xpValue: Int {
-        switch self {
-        case .again: return 3
-        case .good: return 10
-        case .easy: return 15
-        }
-    }
-    
     var isCorrect: Bool {
         switch self {
         case .again: return false
@@ -70,48 +62,6 @@ enum LearningEase: String, Codable {
         case .again: self = .hard
         case .good: self = .moderate
         case .easy: self = .easy
-        }
-    }
-}
-
-// MARK: - Card Memory Entry (UPDATED JAN 8: Now tracks tutor score + user perception)
-
-struct CardMemoryEntry {
-    let cardId: String
-    let layerCode: String
-    let targetPhrase: String
-    let basePhrase: String
-    
-    // NEW: Tutor scores (official - determines mastery)
-    let tutorFinalScore: Double
-    let wordMatchScore: Double
-    let pronunciationScore: Double
-    
-    // NEW: User perception (metadata for tutor intelligence)
-    let userPerceivedEase: LearningEase
-    
-    // Mastery & behavior tracking
-    let isMastered: Bool            // Based on tutorFinalScore >= 0.70
-    let spokeBeforeReveal: Bool
-    let processingTimeMs: Int64
-    let timestamp: Date
-    
-    // Computed: Detect confidence mismatch for tutor insights
-    var confidenceMismatch: String? {
-        if userPerceivedEase == .easy && tutorFinalScore < 0.70 {
-            return "overconfident"
-        } else if userPerceivedEase == .hard && tutorFinalScore >= 0.70 {
-            return "underconfident"
-        }
-        return nil
-    }
-    
-    // Legacy compatibility
-    var selfGrade: SRSGrade {
-        switch userPerceivedEase {
-        case .hard: return .again
-        case .moderate: return .good
-        case .easy: return .easy
         }
     }
 }
@@ -257,17 +207,8 @@ class LayerStudyViewModel: ObservableObject {
     
     // MARK: - XP Values
     
-    private let xpExcellent = 15      // Knew it without help
-    private let xpGood = 10           // Good pronunciation
-    private let xpNeedsPractice = 5   // Showed answer but tried
     private let xpBonusFullDeck = 50
     private let xpBonus90Percent = 100
-    
-    // MARK: - Scoring Thresholds
-    
-    private let excellentThreshold = 0.75    // 75%+ = excellent (correct word = celebrate!)
-    private let goodThreshold = 0.50         // 50%+ = good (partial match)
-    private let showAnswerPenalty = 0.25     // -25% if showed answer
     
     // MARK: - Computed Properties
     
@@ -296,20 +237,6 @@ class LayerStudyViewModel: ObservableObject {
     var score: Int {
         guard totalReviewed > 0 else { return 0 }
         return Int((Double(totalCorrect) / Double(totalReviewed)) * 100)
-    }
-    
-    var isInReviewPhase: Bool {
-        currentPhase == .reviewCards
-    }
-    
-    var currentAttemptCount: Int {
-        guard let card = currentCard else { return 0 }
-        return cardAttempts[card.id.uuidString]?.attempts ?? 0
-    }
-    
-    var didShowAnswerForCurrentCard: Bool {
-        guard let card = currentCard else { return false }
-        return cardAttempts[card.id.uuidString]?.showedAnswer ?? false
     }
     
     // NEW: Practice mode flag - when true, doesn't save progress or affect unlocks
@@ -865,120 +792,6 @@ class LayerStudyViewModel: ObservableObject {
         }
     }
     
-    // MARK: - Scoring
-    
-    private func calculateFinalScore(pronunciationScore: Double, showedAnswer: Bool, attempts: Int) -> Double {
-        var score = pronunciationScore
-        
-        // Apply penalty if they showed the answer
-        if showedAnswer {
-            score *= (1.0 - showAnswerPenalty)
-        }
-        
-        // Slight penalty for multiple attempts (max 10% penalty)
-        if attempts > 1 {
-            let attemptPenalty = min(Double(attempts - 1) * 0.05, 0.10)
-            score *= (1.0 - attemptPenalty)
-        }
-        
-        return score
-    }
-    
-    private func generateTutorGrade(
-        finalScore: Double,
-        pronunciationScore: Double,
-        showedAnswer: Bool,
-        recognizedText: String,
-        expectedText: String
-    ) -> (grade: String, mood: TutorAvatarMood, message: String, xp: Int) {
-        
-        // PERFECT: 95%+ score
-        if finalScore >= 0.95 && !showedAnswer {
-            let messages = [
-                "tutor.perfect_grade".localized,
-                "tutor.incredible_native".localized,
-                "tutor.excellent_natural".localized,
-                "tutor.wow_flawless".localized
-            ]
-            return (
-                "tutor.grade.perfect".localized,
-                .happy,
-                messages.randomElement() ?? messages[0],
-                xpExcellent + 5  // Bonus for perfect!
-            )
-        }
-        
-        // Excellent: Got the word right (75%+) without showing answer
-        if finalScore >= excellentThreshold && !showedAnswer {
-            let messages = [
-                "tutor.grade.muy_bien_got_it".localized,
-                "tutor.grade.correcto_great_job".localized,
-                "tutor.grade.thats_right_keep_going".localized,
-                "tutor.grade.excelente_nailed_it".localized
-            ]
-            return (
-                "tutor.grade.excellent".localized,
-                .happy,
-                messages.randomElement() ?? messages[0],
-                xpExcellent
-            )
-        }
-        
-        // Good: Decent pronunciation (50%+)
-        if finalScore >= goodThreshold {
-            if showedAnswer {
-                return (
-                    "tutor.grade.good_effort".localized,
-                    .encouraging,
-                    "tutor.grade.good_pronunciation_next_time".localized,
-                    xpGood
-                )
-            } else {
-                return (
-                    "tutor.grade.good".localized,
-                    .happy,
-                    "tutor.grade.bien_hecho".localized,
-                    xpGood
-                )
-            }
-        }
-        
-        // Below 50%: Needs more practice
-        if showedAnswer && pronunciationScore >= 0.6 {
-            return (
-                "tutor.grade.keep_trying".localized,
-                .encouraging,
-                "tutor.grade.pronunciation_good_recognition".localized,
-                xpNeedsPractice
-            )
-        }
-        
-        // Low score - be encouraging, not punishing
-        return (
-            "tutor.grade.lets_practice".localized,
-            .encouraging,
-            "tutor.grade.no_worries_learning".localized,
-            xpNeedsPractice
-        )
-    }
-    
-    // MARK: - Try Again
-    
-    func tryAgain() {
-        // Reset for another attempt on same card
-        showAnswer = false
-        recognizedText = ""
-        pronunciationScore = 0
-        tutorGrade = ""
-        tutorFeedback = ""
-        state = .ready
-        
-        tutorMood = .encouraging
-        tutorMessage = "tutor.lets_try_again".localized
-    }
-    
-    // MARK: - SRS Grading (Anki-style with pronunciation verification)
-    
     // MARK: - Card Grading (UPDATED JAN 8: TutorScore determines mastery, user input is metadata)
     
     func gradeCard(_ grade: SRSGrade) {
@@ -1224,14 +1037,6 @@ class LayerStudyViewModel: ObservableObject {
         print("📝 Card memory saved: \(card.targetText) - TutorScore: \(Int(tutorScore.finalScore * 100))%, UserEase: \(userEase.rawValue), Mastered: \(tutorScore.isMastered)\(mismatchNote)")
     }
     
-    // MARK: - Next Card (Legacy - now uses gradeCard)
-    
-    func nextCard() {
-        totalReviewed += 1
-        saveProgress()
-        advanceToNextCard()
-    }
-    
     // MARK: - Navigation
     
     private func advanceToNextCard() {
@@ -1337,18 +1142,6 @@ class LayerStudyViewModel: ObservableObject {
         print("🔄 Pronunciation reset for retry - user can speak again")
     }
     
-    /// Speaks the prompt side of the card (based on card orientation preference)
-    func speakPrompt() {
-        guard let card = currentCard else { return }
-        if UserSession.shared.showTargetLanguageFirst {
-            // If showing target first, prompt is target language
-            speakTarget(card.targetText)
-        } else {
-            // Normal mode: prompt is base language
-            speakBase(card.baseText)
-        }
-    }
-    
     /// Target-language line in the tutor's native voice. Letter drills use the canonical letter name
     /// so "Listen again" always sounds the same.
     private func speakTarget(_ text: String) {
@@ -1417,18 +1210,6 @@ class LayerStudyViewModel: ObservableObject {
         }
 
         return trimmed
-    }
-    
-    /// Legacy: Speaks the target language text (backward compatibility)
-    func speakSpanish() {
-        guard let card = currentCard else { return }
-        say(card.targetText, kind: .phrase)
-    }
-    
-    /// Legacy: Speaks the base language text (backward compatibility)
-    func speakEnglish() {
-        guard let card = currentCard else { return }
-        speakBase(card.baseText)
     }
     
     // MARK: - Session Management

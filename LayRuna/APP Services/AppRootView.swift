@@ -85,7 +85,7 @@ struct AppRootView: View {
                                 syncUserSessionOnce(user: user)
                             }
                     } else {
-                        // Main app — preload ElevenLabs voices so first voice use is premium (fallback = ElevenLabs)
+                        // Main app
                         LayRunaMainTabView()
                             .transition(.opacity)
                             .onAppear {

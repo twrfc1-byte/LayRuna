@@ -188,28 +188,6 @@ final class LocalizationService: ObservableObject {
         print("")
     }
     
-    // MARK: - Validation (For Debugging)
-    
-    func validateCoverage() -> [String: Int] {
-        var coverage: [String: Int] = [:]
-        for (lang, strings) in stringCache {
-            coverage[lang] = strings.count
-        }
-        return coverage
-    }
-    
-    func findMissingKeys(in language: String) -> [String] {
-        guard let englishStrings = stringCache["en"],
-              let targetStrings = stringCache[language] else {
-            return []
-        }
-        
-        let englishKeys = Set(englishStrings.keys)
-        let targetKeys = Set(targetStrings.keys)
-        
-        return Array(englishKeys.subtracting(targetKeys)).sorted()
-    }
-    
     // MARK: - HARDCODED STRINGS (Fallback Only)
     
     static let hardcodedStrings: [String: [String: String]] = [
@@ -602,4 +580,3 @@ extension String {
         LocalizationService.shared.localized(self, with: parameters)
     }
 }
-

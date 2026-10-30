@@ -23,18 +23,4 @@ export function useLayerCards(code: string | null) {
   return { deck, cards, error, loading: !!deck && !cards && !error, missing: !state.decksLoading && !!code && !deck };
 }
 
-/** Pooled vocabulary from several layers (games, Café fallback). */
-export function useVocab(codes: string[], max = 60) {
-  const { state } = useStore();
-  const ids = codes.map((c) => state.decks[c]?.id).filter(Boolean) as string[];
-  const [cards, setCards] = useState<Card[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.all(ids.slice(-8).map((id) => loadCards(id).catch(() => [] as Card[])))
-      .then((all) => live && setCards(all.flat().slice(-max)));
-    return () => { live = false; };
-  }, [ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-  return cards;
-}
-
 export const firstForm = (s: string) => s.split(/[/|]/)[0].trim();

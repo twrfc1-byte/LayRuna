@@ -296,8 +296,6 @@ final class ConversationEngine: ObservableObject {
         phase = .idle
     }
 
-    func clearCaptions() { captions.removeAll() }
-
     /// Shows an earlier part of the conversation (resuming a saved session). Additive: nothing is
     /// said or listened to.
     func restoreCaptions(_ restored: [ConversationCaption]) { captions = restored }

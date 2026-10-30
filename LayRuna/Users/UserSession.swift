@@ -17,27 +17,6 @@ struct LayRunaLanguage: Identifiable, Codable, Hashable {
         self.shortCode = String(code.prefix(2))
     }
     
-    /// Flag emoji for the language
-    var flagEmoji: String {
-        switch shortCode {
-        case "en": return "🇺🇸"
-        case "es": return "🇪🇸"
-        case "ca": return "🏴󠁥󠁳󠁣󠁴󠁿"  // Catalan flag
-        case "fr": return "🇫🇷"
-        case "de": return "🇩🇪"
-        case "it": return "🇮🇹"
-        case "pt": return "🇵🇹"
-        case "ja": return "🇯🇵"
-        case "ko": return "🇰🇷"
-        case "zh": return "🇨🇳"
-        case "ru": return "🇷🇺"
-        case "ar": return "🇸🇦"
-        case "nl": return "🇳🇱"
-        case "hi": return "🇮🇳"
-        default: return "🌍"
-        }
-    }
-    
     /// Available languages/regions in the app. Multiple entries per language = region variants (e.g. Spanish Spain vs Mexico).
     static let all: [LayRunaLanguage] = [
         LayRunaLanguage(name: "English (US)", code: "en-US"),
@@ -370,9 +349,7 @@ final class UserSession: ObservableObject {
     
     /// Convenience: language codes for APIs
     var targetLanguageCode: String { targetLanguage.code }
-    var baseLanguageCodeValue: String { baseLanguage.code }
     var targetLanguageShortCode: String { targetLanguage.shortCode }
-    var baseLanguageShortCode: String { baseLanguage.shortCode }
     
     // MARK: - Card Display Preferences
     
@@ -397,14 +374,6 @@ final class UserSession: ObservableObject {
 
     /// The currently active AI tutor personality for this user.
     @Published var activeTutor: TutorPersonality
-
-    /// Convenience: the tutor's id.
-    var activeTutorId: String { activeTutor.id }
-
-    /// Convenience: avatar style derived from the active tutor.
-    var activeTutorAvatarStyle: TutorAvatarStyle {
-        activeTutor.defaultAvatarStyle
-    }
 
     // MARK: - Init
 
@@ -497,23 +466,6 @@ final class UserSession: ObservableObject {
                 updateFromAuth(user: user)
             }
         }
-    }
-
-    // MARK: - Language API
-
-    /// Set the base language
-    func setBaseLanguage(_ language: LayRunaLanguage) {
-        baseLanguage = language
-    }
-    
-    /// Set the target language
-    func setTargetLanguage(_ language: LayRunaLanguage) {
-        targetLanguage = language
-    }
-    
-    /// Toggle card orientation preference
-    func toggleCardOrientation() {
-        showTargetLanguageFirst.toggle()
     }
 
     // MARK: - Tutor API

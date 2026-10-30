@@ -23,9 +23,6 @@ const DICT = data.translations as Record<string, Record<string, string>>;
 const translate = (text: string, lang: string) => (lang === "en" ? text : DICT[text]?.[lang] ?? text);
 const shuffle = <T,>(xs: T[]) => [...xs].sort(() => Math.random() - 0.5);
 
-/** True when the question bank has real translations for this language (otherwise it falls back to English). */
-export const placementSupports = (lang: string) => lang === "en" || Object.values(DICT).some((d) => d[lang]);
-
 export function staircaseQuestions(base: string, target: string, perLevel = 4): PlacementQuestion[] {
   const masters = data.questions as Master[];
   const out: PlacementQuestion[] = [];

@@ -167,7 +167,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Write GeneratedSecrets.swift from Secrets.xcconfig (project root)\nCONFIG=\"${SRCROOT}/Secrets.xcconfig\"\nOUT=\"${SRCROOT}/LayRuna/GeneratedSecrets.swift\"\n\nget_val() {\n  if [ -f \"$CONFIG\" ]; then\n    grep \"^$1 = \" \"$CONFIG\" 2>/dev/null | sed 's/^[^=]*= *//;s/ *$//'\n  else\n    echo \"\"\n  fi\n}\n\nescape_swift() {\n  printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'\n}\n\nANON=$(get_val 'SUPABASE_ANON_KEY')\nURL=$(get_val 'SUPABASE_URL')\nOPENAI=$(get_val 'OPENAI_API_KEY')\nELEVEN=$(get_val 'ELEVENLABS_API_KEY')\n\n# Default URL if empty\n[ -z \"$URL\" ] && URL=\"https://hnbhnxbdxrkkprppfwks.supabase.co\"\n\nANON_ESC=$(escape_swift \"$ANON\")\nURL_ESC=$(escape_swift \"$URL\")\nOPENAI_ESC=$(escape_swift \"$OPENAI\")\nELEVEN_ESC=$(escape_swift \"$ELEVEN\")\n\ncat > \"$OUT\" << EOF\n// Auto-generated at build time from Secrets.xcconfig. Do not edit.\nimport Foundation\n\nenum GeneratedSecrets {\n    static let supabaseURL: String = \"$URL_ESC\"\n    static let supabaseAnonKey: String = \"$ANON_ESC\"\n    static let openAIKey: String = \"$OPENAI_ESC\"\n    static let elevenLabsKey: String = \"$ELEVEN_ESC\"\n}\nEOF\n";
+			shellScript = "# Write GeneratedSecrets.swift from Secrets.xcconfig (project root)\nCONFIG=\"${SRCROOT}/Secrets.xcconfig\"\nOUT=\"${SRCROOT}/LayRuna/GeneratedSecrets.swift\"\n\nget_val() {\n  if [ -f \"$CONFIG\" ]; then\n    grep \"^$1 = \" \"$CONFIG\" 2>/dev/null | sed 's/^[^=]*= *//;s/ *$//'\n  else\n    echo \"\"\n  fi\n}\n\nescape_swift() {\n  printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'\n}\n\nANON=$(get_val 'SUPABASE_ANON_KEY')\nURL=$(get_val 'SUPABASE_URL')\n\n# Default URL if empty\n[ -z \"$URL\" ] && URL=\"https://hnbhnxbdxrkkprppfwks.supabase.co\"\n\nANON_ESC=$(escape_swift \"$ANON\")\nURL_ESC=$(escape_swift \"$URL\")\n\ncat > \"$OUT\" << EOF\n// Auto-generated at build time from Secrets.xcconfig. Do not edit.\nimport Foundation\n\nenum GeneratedSecrets {\n    static let supabaseURL: String = \"$URL_ESC\"\n    static let supabaseAnonKey: String = \"$ANON_ESC\"\n}\nEOF\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -379,11 +379,9 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LayRuna/Info.plist;
-				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Audio may be used for the tutor session when enabled.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to score your pronunciation and transcribe your spoken responses during study sessions and games.";
-				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
 				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
 				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -422,11 +420,9 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LayRuna/Info.plist;
-				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Audio may be used for the tutor session when enabled.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to score your pronunciation and transcribe your spoken responses during study sessions and games.";
-				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
 				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
 				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -465,11 +461,9 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LayRuna/Info.plist;
-				INFOPLIST_KEY_ELEVENLABS_API_KEY = "$(ELEVENLABS_API_KEY)";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Audio may be used for the tutor session when enabled.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "LayRuna uses speech recognition to score your pronunciation and transcribe your spoken responses during study sessions and games.";
-				INFOPLIST_KEY_OPENAI_API_KEY = "$(OPENAI_API_KEY)";
 				INFOPLIST_KEY_SUPABASE_ANON_KEY = "$(SUPABASE_ANON_KEY)";
 				INFOPLIST_KEY_SUPABASE_URL = "$(SUPABASE_URL)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

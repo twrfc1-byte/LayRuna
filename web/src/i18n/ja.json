@@ -2087,8 +2087,5 @@
 "resume.continue": "続きから",
 "resume.scene_of": "シーン {n}/{total}",
 "resume.welcome_back_lesson": "おかえり！{done}はもう終わったね。{next}から続けよう。",
-"resume.where_were_we": "さて、どこまで話したっけ…？",
-"resume.web.welcome_back_lesson_next": "おかえり！{next}から続けよう。",
-"resume.web.scene_n": "シーン {n}",
-"resume.web.done_so_far": "ここまで完了"
+"resume.where_were_we": "さて、どこまで話したっけ…？"
 }

@@ -26,29 +26,6 @@ struct SessionSaveResult: Codable {
     }
 }
 
-/// Generic RPC response for simple operations
-struct RPCSuccessResponse: Codable {
-    let success: Bool?
-    let message: String?
-    
-    // Allow decoding from empty or partial responses
-    init(from decoder: Decoder) throws {
-        let container = try? decoder.container(keyedBy: CodingKeys.self)
-        success = try? container?.decode(Bool.self, forKey: .success)
-        message = try? container?.decode(String.self, forKey: .message)
-    }
-    
-    enum CodingKeys: String, CodingKey {
-        case success, message
-    }
-}
-
-/// Response from get_user_progress RPC
-struct CloudUserProgress: Codable {
-    let stats: CloudUserStats
-    let layers: [CloudLayerProgress]
-}
-
 struct CloudUserStats: Codable {
     let totalXp: Int
     let currentLevel: Int
@@ -694,53 +671,6 @@ final class ProgressService: ObservableObject {
         }
     }
     
-    // MARK: - Get Layer Progress
-    
-    /// Get progress for a specific layer
-    func getLayerProgress(_ layerCode: String) async -> CloudLayerProgress? {
-        // Check cache first
-        if let cached = cachedLayerProgress[layerCode] {
-            return cached
-        }
-        
-        // Load from cloud
-        let userId = UserSession.shared.userIdForServices
-        
-        do {
-            let layers: [CloudLayerProgress] = try await supabase
-                .rpc("get_layer_progress", params: [
-                    "p_user_id": userId.uuidString,
-                    "p_layer_code": layerCode
-                ])
-                .execute()
-                .value
-            
-            if let layer = layers.first {
-                await MainActor.run {
-                    cachedLayerProgress[layerCode] = layer
-                }
-                return layer
-            }
-        } catch {
-            print("⚠️ Failed to load layer progress: \(error.localizedDescription)")
-        }
-        
-        // Try local
-        if let local = getLayerProgressLocal(layerCode: layerCode) {
-            return CloudLayerProgress(
-                layerCode: layerCode,
-                progress: local.progress,
-                cardIndex: local.cardIndex,
-                bestScore: 0,
-                completedAt: nil,
-                cafeUnlocked: local.progress >= 0.9,
-                cafeCompleted: UserDefaults.standard.bool(forKey: "cafe_completed_\(layerCode)")
-            )
-        }
-        
-        return nil
-    }
-    
     // MARK: - Offline Queue Management
     
     private func queueSyncItem(_ item: SyncQueueItem) {
@@ -982,21 +912,6 @@ extension ProgressService {
         // Return nil only if never saved
         guard xp > 0 || level > 0 else { return nil }
         return (xp, max(1, level), streak)
-    }
-    
-    /// Get layer progress from local storage
-    func getLayerProgressLocal(layerCode: String) -> (progress: Double, cardIndex: Int)? {
-        let progress = UserDefaults.standard.double(forKey: LocalKeys.layerProgress(layerCode))
-        let cardIndex = UserDefaults.standard.integer(forKey: LocalKeys.layerCardIndex(layerCode))
-        
-        // Return nil if never started
-        guard progress > 0 || cardIndex > 0 else { return nil }
-        return (progress, cardIndex)
-    }
-    
-    /// Get last completed layer code
-    func getLastCompletedLayerCode() -> String? {
-        return UserDefaults.standard.string(forKey: LocalKeys.lastCompletedLayer)
     }
     
     /// Clear all local progress data

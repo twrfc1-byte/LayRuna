@@ -33,24 +33,8 @@ struct TutorPhrases {
         return table[key] ?? table["en"]!
     }
 
-    func completeLine(layerCode: String) -> String {
-        complete.replacingOccurrences(of: "{code}", with: layerCode.uppercased())
-    }
-
-    /// "🎉 Excellent! You've used all of today's words! …"
-    var celebrationLine: String {
-        "🎉 \(praise.count > 1 ? praise[1] : praise[0]) \(allDone)"
-    }
-
     func openingLine(name: String) -> String {
         opening.replacingOccurrences(of: "{name}", with: name)
-    }
-
-    func recapLine(layerCode: String, layerName: String, words: String) -> String {
-        recap
-            .replacingOccurrences(of: "{code}", with: layerCode.uppercased())
-            .replacingOccurrences(of: "{name}", with: layerName)
-            .replacingOccurrences(of: "{words}", with: words)
     }
 
     private static let table: [String: TutorPhrases] = [

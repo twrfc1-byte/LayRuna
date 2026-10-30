@@ -79,12 +79,6 @@ final class VocabularyProgressService {
         }
     }
 
-    func loadUsedWords(for userId: String) async throws -> [String] {
-        let words = try await repo.loadUsedWordTexts(userId: userId)
-        print("✅ Loaded \(words.count) used vocabulary words from cloud")
-        return words
-    }
-
     func getWordStats(wordText: String, userId: String) async throws -> (timesPracticed: Int, lastPracticed: Date?)? {
         try await repo.getWordStats(wordText: wordText, userId: userId)
     }

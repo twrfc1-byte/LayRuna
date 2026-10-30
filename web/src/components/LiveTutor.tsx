@@ -4,9 +4,20 @@ import { setLiveAvatarSink } from "../lib/voice";
 import { useStore } from "../lib/store";
 import { useT } from "../lib/i18n";
 import { tutorById } from "../data/content";
-import type { TutorAvatarProps } from "./TutorAvatar";
-
 import TutorPortrait from "./TutorPortrait";
+
+export type TutorMood = "neutral" | "happy" | "thinking" | "concerned" | "encouraging" | "listening";
+
+export interface LiveTutorProps {
+  /** Personality id: friendly | direct | playful | calm | business. */
+  personalityId: string;
+  /** What the screen wants her to look like. Not rendered yet: the portrait and live video have no expressions. */
+  mood?: TutorMood;
+  /** Height in px of the portrait frame (and the minimum height of the live video). */
+  height?: number;
+  className?: string;
+  style?: React.CSSProperties;
+}
 
 // 16 kHz × 16-bit mono = 32 000 bytes per second of speech.
 const BYTES_PER_SECOND = 32_000;
@@ -80,7 +91,7 @@ function waitForSpeechEnd(durMs: number, cancelled: () => boolean): Promise<void
  * retired 3D tutors are never shown). While the live one connects we show "<tutor> will be with
  * you shortly" over a softened picture of her.
  */
-export default function LiveTutor(props: TutorAvatarProps) {
+export default function LiveTutor(props: LiveTutorProps) {
   const { state } = useStore();
   const t = useT();
   const videoId = `anam-${useId().replace(/:/g, "")}`;

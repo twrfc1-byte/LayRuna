@@ -11,11 +11,11 @@ import { supabase, previewMode } from "../lib/supabase";
 import { loadSession, useSessionSaver, type LessonSessionState } from "../lib/sessions";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import type { TutorMood } from "../components/TutorAvatar";
+import type { TutorMood } from "../components/LiveTutor";
 import { CallComposer, CallStatus, PronunciationWords } from "../components/Call";
 import Rich from "../components/Rich";
 
-const TutorAvatar = lazy(() => import("../components/LiveTutor"));
+const LiveTutor = lazy(() => import("../components/LiveTutor"));
 
 const MAX_RETEACH = 2;
 
@@ -65,8 +65,6 @@ const answerOf = (c: Check) => (c.kind === "choose" ? c.options[c.correctIndex] 
  */
 export default function ClassroomLesson({ code, cards, onClose }: {
   code: string; cards: Card[]; onClose: () => void;
-  /** No longer used: the lesson never falls back to an older one (end-game spec #6). */
-  onUnavailable?: () => void;
 }) {
   const t = useT();
   const { state, completeLesson } = useStore();
@@ -75,7 +73,7 @@ export default function ClassroomLesson({ code, cards, onClose }: {
   const base = useMemo(() => shared(state, code, cards), [code, cards.length, state.tutorId, state.baseLang.tts, state.targetLang.tts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const voice = useCallback(async () => ({
-    lang: state.targetLang.tts, personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate,
+    personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate,
     accessToken: previewMode ? undefined : (await supabase.auth.getSession()).data.session?.access_token,
   }), [state.tutorId, state.speechRate, state.targetLang.tts]);
   const [engine, snap] = useConversation({ locale: target.tts, voice });
@@ -362,7 +360,7 @@ export default function ClassroomLesson({ code, cards, onClose }: {
 
         <div className="call-presence" aria-hidden>
           <Suspense fallback={<div style={{ height: 220 }} />}>
-            <TutorAvatar personalityId={tutor.id} mood={mood} height={220} background="classroom" />
+            <LiveTutor personalityId={tutor.id} mood={mood} height={220} />
           </Suspense>
         </div>
         <div className="call-under">

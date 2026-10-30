@@ -72,9 +72,6 @@ final class DrillWordStore: ObservableObject {
         pairs.map { $0.tuple }
     }
 
-    /// Whether there are any words to drill.
-    var hasDrillWords: Bool { !pairs.isEmpty }
-
     /// Clear all (e.g. on sign out).
     func clearAll() {
         pairs = []

@@ -460,31 +460,6 @@ private struct TutorialRateButton: View {
     }
 }
 
-private struct TutorialDemoMicrophone: View {
-    @State private var isRecording = false
-    
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(isRecording ? Color.red.opacity(0.3) : Color.yellow.opacity(0.2))
-                .frame(width: 120, height: 120)
-                .scaleEffect(isRecording ? 1.2 : 1.0)
-                .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true), value: isRecording)
-            
-            Circle()
-                .fill(isRecording ? Color.red : Color.yellow)
-                .frame(width: 80, height: 80)
-            
-            Image(systemName: "mic.fill")
-                .font(LayRunaTheme.Typography.title(24))
-                .foregroundColor(.black)
-        }
-        .onTapGesture {
-            isRecording.toggle()
-        }
-    }
-}
-
 private struct TutorialDemoClassroom: View {
     var body: some View {
         VStack(spacing: 14) {

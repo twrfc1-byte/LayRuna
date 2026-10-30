@@ -8,8 +8,9 @@
 //  with no microphone, so it never competes with the app's speech recognition for the mic.
 //
 //  Why the first attempt failed: app code deactivated / reconfigured AVAudioSession between every
-//  clip and recording, which stops WebKit's WebRTC audio and video. While a live session is held,
-//  `LiveAudioSession.isHeld` makes those call sites keep one active .playAndRecord session instead.
+//  clip and recording, which stops WebKit's WebRTC audio and video. Now nothing deactivates the
+//  session: AudioEngine and `LiveAudioSession.ensurePlayAndRecord()` keep one active .playAndRecord
+//  session for the whole run.
 //
 
 import AVFoundation
@@ -18,23 +19,10 @@ import Supabase
 import SwiftUI
 import WebKit
 
-// MARK: - Audio session hold
+// MARK: - Audio session
 
-/// Thread-safe flag read from any queue by code that touches AVAudioSession.
+/// The shared .playAndRecord session settings used while the live tutor is on screen.
 final class LiveAudioSession: @unchecked Sendable {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var held = false
-
-    /// True while the live tutor is connecting or on screen: never deactivate the session then.
-    nonisolated static var isHeld: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return held
-    }
-
-    nonisolated static func setHeld(_ value: Bool) {
-        lock.lock(); held = value; lock.unlock()
-    }
-
     /// One session that serves playback (WebRTC) and recording (speech recognition) at once.
     /// `.mixWithOthers` is essential: the web view's media audio runs as its own session, and two
     /// non-mixable sessions interrupt each other — that silenced the Café microphone while the
@@ -69,8 +57,6 @@ final class LiveTutorController: NSObject, ObservableObject, WKScriptMessageHand
     /// Still picture of the same live avatar, shown while the video connects (no "old tutor" flash).
     @Published private(set) var previewImage: URL?
 
-    /// True when the live tutor (or its waiting / picture screen) covers the 3D tutor.
-    var coversTutor: Bool { state != .off }
     /// Server audio comes back as Anam PCM only while the live face is (or is about to be) speaking.
     var wantsPCM: Bool { state == .connecting || state == .live }
 
@@ -106,7 +92,6 @@ final class LiveTutorController: NSObject, ObservableObject, WKScriptMessageHand
         self.personalityId = personalityId
         previewImage = UserDefaults.standard.string(forKey: Self.imageKey(personalityId)).flatMap(URL.init(string:))
         state = .connecting
-        LiveAudioSession.setHeld(true)
         LiveAudioSession.ensurePlayAndRecord()
         busyRetries = 0
         connect(personalityId: personalityId)
@@ -190,7 +175,6 @@ final class LiveTutorController: NSObject, ObservableObject, WKScriptMessageHand
         personalityId = nil
         previewImage = nil
         state = .off
-        LiveAudioSession.setHeld(false)
     }
 
     /// Closes the Anam connection and the page, keeping the controller's tutor/state.

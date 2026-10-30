@@ -41,32 +41,6 @@ enum LayRunaConfig {
         return v
     }
 
-    // MARK: - OpenAI
-    static var openAIKey: String {
-        let v = GeneratedSecrets.openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isPlaceholder(v) { return "" }
-        return v
-    }
-
-    // MARK: - ElevenLabs
-    static var elevenLabsKey: String {
-        let v = GeneratedSecrets.elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isPlaceholder(v) { return "" }
-        return v
-    }
-
-    // MARK: - Supabase Edge Functions
-    static var supabaseFunctionsURL: URL {
-        let base = supabaseURL.absoluteString
-        let functions = base.replacingOccurrences(of: ".supabase.co", with: ".functions.supabase.co")
-        return URL(string: functions) ?? supabaseURL
-    }
-
-    /// Returns true if required API keys appear to be configured (non-empty, non-placeholder).
-    static var hasConfiguredKeys: Bool {
-        !supabaseAnonKey.isEmpty && !openAIKey.isEmpty
-    }
-
     // MARK: - Recovery UX (network/AI failures)
     /// Optional support/help URL for “Get help” in error recovery flows. Set in Info.plist or leave nil to hide the link.
     static var supportURL: URL? {

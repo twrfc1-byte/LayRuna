@@ -41,8 +41,7 @@ struct ClassroomCallView: View {
                  skipButtonTitle: skipButtonTitle)
             .onAppear {
                 // No overlapping voices from the screen we came from.
-                ElevenLabsService.shared.stop()
-                SpeechSynthesizerService.shared.stop()
+                VoiceService.shared.stop()
                 ClassroomCallSessions.shared.cancelPendingClose(vm)
                 LiveTutorController.shared.start(personalityId: UserSession.shared.activeTutor.id)
                 vm.start()

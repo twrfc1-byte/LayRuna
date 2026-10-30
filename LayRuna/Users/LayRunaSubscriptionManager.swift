@@ -62,10 +62,6 @@ final class LayRunaSubscriptionManager: ObservableObject {
     @Published var dailyDecksUsed: Int = 0
     @Published var showPaywall: Bool = false
 
-    /// Use this when presenting the paywall sheet so TestFlight builds never show it.
-    var shouldShowPaywall: Bool {
-        !LayRunaConfig.isPaywallBypassedForTestFlight && showPaywall
-    }
     @Published var products: [Product] = []
     @Published var totalDecksUsed: Int = 0 // Track total lifetime usage
     
@@ -165,18 +161,6 @@ final class LayRunaSubscriptionManager: ObservableObject {
         }
     }
 
-    /// Helper for UI/business logic call sites.
-    func hasReachedDailyGamesLimit(gamesPlayedToday: Int) -> Bool {
-        guard let limit = dailyGamesLimit else { return false }
-        return gamesPlayedToday >= limit
-    }
-
-    /// Helper for UI/business logic call sites.
-    func hasReachedDailyCafeMinutesLimit(cafeMinutesToday: Int) -> Bool {
-        guard let limit = dailyCafeMinutesLimit else { return false }
-        return cafeMinutesToday >= limit
-    }
-    
     // MARK: - Usage Tracking
     
     func trackDeckUsage() {
@@ -264,13 +248,6 @@ final class LayRunaSubscriptionManager: ObservableObject {
             defaults.removeObject(forKey: serverTierExpiryKey)
         }
         Task { await refreshEntitlements() }
-    }
-    
-    // MARK: - Subscription Management
-    
-    func upgradeTo(_ tier: SubscriptionTier) {
-        subscriptionTier = tier
-        persistTier(tier)
     }
     
     // MARK: - StoreKit Integration

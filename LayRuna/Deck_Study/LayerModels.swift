@@ -142,19 +142,6 @@ struct LayerFlashcard: Identifiable, Codable, Hashable {
         }
     }
     
-    /// Label for the prompt side (e.g., "Say in Spanish:")
-    var promptLabel: String {
-        let showTargetFirst = UserDefaults.standard.bool(forKey: "showTargetLanguageFirst")
-        let baseLang = UserDefaults.standard.string(forKey: "baseLanguageName") ?? "English"
-        let targetLang = UserDefaults.standard.string(forKey: "targetLanguageName") ?? "Spanish"
-        
-        if showTargetFirst {
-            return "Say in \(baseLang):"
-        } else {
-            return "Say in \(targetLang):"
-        }
-    }
-    
     // Computed
     var accuracy: Double {
         guard reviewCount > 0 else { return 0 }
@@ -228,11 +215,6 @@ struct LayerGroup: Identifiable, Codable {
     /// Total number of cards across all layers in this group
     var totalCards: Int {
         layers.reduce(0) { $0 + $1.cardCount }
-    }
-    
-    /// Number of layers in this group
-    var layerCount: Int {
-        layerCodes.count
     }
     
     enum CodingKeys: String, CodingKey {
@@ -480,110 +462,6 @@ enum LayerMethodCurriculum {
         return key.localized
     }
     
-    /// Backward compatibility: layerNames returns English names
-    /// (kept for any code that might access this directly)
-    @available(*, deprecated, message: "Use localizedLayerName(for:) instead")
-    static let layerNames: [String: String] = [
-        "1a": "Essential Greetings",
-        "1b": "Survival Phrases",
-        "1c": "Numbers 1-10",
-        "2a": "Common Verbs",
-        "2b": "Basic Sentences",
-        "2c": "Questions",
-        "2d": "Food & Drink",
-        "3a": "Pronouns & People",
-        "3b": "Places",
-        "3c": "Demonstratives",
-        "3d": "Quantities",
-        "3e": "Possessives",
-        "3f": "Restaurant Phrases",
-        "3g": "Family & Food",
-        "3h": "Numbers 1-20",
-        "4a": "Core Verbs",
-        "4b": "Verb Conjugations",
-        "4c": "Complex Sentences",
-        "5a": "He/She/It Forms",
-        "5b": "Future with Ir",
-        "5c": "New Verbs",
-        "5d": "Future Practice",
-        "6a": "Basic Adjectives",
-        "6b": "Adjective Agreement",
-        "6c": "More Adjectives",
-        "6d": "Adjective Sentences",
-        "7a": "Past Participles",
-        "7b": "Present Perfect Intro",
-        "7c": "Present Perfect Practice",
-        "7d": "More Past Verbs",
-        "7e": "Past Tense Sentences",
-        "7f": "He/She Past Tense",
-        "8a": "Negatives Intro",
-        "8b": "Tener Que Negatives",
-        "8c": "Decir/Hablar/Ver",
-        "8d": "Aprender/Ayudar/Venir",
-        "8e": "Verb Practice",
-        "8f": "Tener/Hacer Practice",
-        "8g": "Ser/Estar/Decir",
-        "8h": "Hablar/Necesitar/Ver",
-        "8i": "Aprender/Ayudar/Buscar",
-        "8j": "Venir/Mirar/Saber",
-        "8k": "Entender/Comer/Pagar",
-        "8l": "Comprar/Trabajar",
-        "8m": "Traer/Dar",
-        "9a": "All Pronouns Verbs",
-        "9b": "Ser/Estar/Ir/Hacer",
-        "9c": "Practice Sentences 1",
-        "9d": "Practice Sentences 2",
-        "9e": "Practice Sentences 3",
-        "9f": "Practice Sentences 4",
-        "9g": "Practice Sentences 5",
-        "9h": "Practice Sentences 6",
-        "10a": "Telling Time",
-        "10b": "Time Sentences 1",
-        "10c": "Time Sentences 2",
-        "10d": "Time of Day",
-        "10e": "Spain 24h Time",
-        "10f": "Past & To",
-        "10g": "Time Expressions",
-        "10h": "Time Practice 1",
-        "10i": "Time Practice 2",
-        "11a": "Counting 1-20",
-        "11b": "Counting 21-40",
-        "11c": "Counting 41-60",
-        "11d": "Counting 61-80",
-        "11e": "Counting 81-100",
-        "11f": "Counting 100-1000",
-        "11g": "Hundreds Practice 1",
-        "11h": "Hundreds Practice 2",
-        "11i": "Thousands Intro",
-        "11j": "Thousands Practice",
-        "11k": "Millions & Billions",
-        "11l": "Counting Sentences 1",
-        "11m": "Counting Sentences 2",
-        "11n": "Counting Sentences 3",
-        "11o": "Counting Sentences 4",
-        "11p": "Dollars",
-        "11q": "Euros",
-        "11r": "Years",
-        "11s": "Masc/Fem Numbers",
-        "12a": "Por/Para Intro",
-        "12b": "Por/Para Practice 1",
-        "12c": "Por/Para Practice 2",
-        "12d": "Por/Para Practice 3",
-        "12e": "Por/Para Practice 4",
-        "12f": "Por/Para Past Tense",
-        "12g": "Por/Para Future",
-        "12h": "Fixed Expressions 1",
-        "12i": "Fixed Expressions 2",
-        "12j": "Por/Para Combined 1",
-        "12k": "Por/Para Combined 2",
-        "13a": "Patterns -tion/-sion",
-        "13b": "Patterns -ly/-mente",
-        "13c": "Patterns -ate/-ous",
-        "13d": "Patterns -ent/-ence",
-        "13e": "Patterns -ist/-ism",
-        "13f": "Patterns -ic/-ible"
-    ]
-    
     // MARK: - Card Counts (for display before loading)
     
     static let cardCounts: [String: Int] = [
@@ -656,7 +534,6 @@ enum LayerMethodCurriculum {
     }
     
     static var totalLayers: Int { allLayerCodes.count }
-    static var totalGroups: Int { groups.count }
     
     // MARK: - Dictionary Access (for subscript compatibility)
     
@@ -665,10 +542,6 @@ enum LayerMethodCurriculum {
         Dictionary(uniqueKeysWithValues: allLayerCodes.map { ($0, layer(for: $0)) })
     }
     
-    /// Access layer names by code: LayerMethodCurriculum.layersByCode["1a"]
-    static var layersByCode: [String: Layer] {
-        layers
-    }
 }
 
 // MARK: - Layer Extensions
@@ -700,9 +573,3 @@ extension Layer {
         LayerMethodCurriculum.group(for: code)
     }
 }
-
-// MARK: - Backward Compatibility Typealiases
-
-/// For compatibility with existing code that might use different names
-typealias Flashcard = LayerFlashcard
-typealias CurriculumLayer = Layer
