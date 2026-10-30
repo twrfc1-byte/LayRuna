@@ -16,7 +16,7 @@ import type { LearnerProfile } from "./profile.ts";
 import { wrongScript } from "./text.ts";
 
 /** Bump when prompts/validation change so old cached plans are not reused. */
-export const PLAN_VERSION = "v2.2";
+export const PLAN_VERSION = "v2.3";
 
 interface CachedPlan extends PlanCore { v: string; cardsHash: string; reviewed: boolean }
 
@@ -50,12 +50,13 @@ GROUNDING (strict — the app rejects anything else):
 - produce: "expected" lists every acceptable card back for the answer.
 - Each stage has 2 checks: first a "choose", then a "produce", both testing that stage's phrases. Add a 3rd check only if the stage has 4 phrases.
 - recap: the most useful 4–10 phrases of the whole lesson.
-- extras (the ONLY place for ${T} text that is not on a card): if the stage's goal needs everyday language the cards do not cover (e.g. booking a table by phone needs "a table for two", a time, a name), add up to 3 short, very common phrases a native speaker in ${place} would really use, with their ${B} meaning in "base". Keep them simple and at the learner's level. If the cards already cover the goal, use []. Extras are never used in checks, options, expected or recap. You may mention them in teach.text in **bold**.
+- extras (the ONLY place for ${T} text that is not on a card): if the stage's goal needs everyday language the cards do not cover (e.g. booking a table by phone needs "a table for two", a time, a name), add up to 3 short, very common phrases a native speaker in ${place} would really use, with their ${B} meaning in "base". One extra may be the casual way locals really say something in this situation (mark it "(informal)" at the end of "base"). Keep them simple and at the learner's level. If the cards already cover the goal, use []. Extras are never used in checks, options, expected or recap. You may mention them in teach.text in **bold**.
 
 LANGUAGE OF EACH FIELD:
 - teach.text (40–110 words): ${lessonImmersionRule(bucket, B, T)} Put every ${T} phrase in **bold**. Explain when/how to use the phrases and one key grammar or usage point. Everything you state about ${T} must be factually correct for ${s.region}.
 - phrases[].base, phrases[].note, phrases[].ask, teach.culture, checks[].prompt, checks[].explanation, checks[].hint, recap[].base: written in ${B} ONLY (never ${T}${B === "English" ? "" : ", never English"}), except quoted ${T} words.
 - phrases[].base: natural ${B} meaning. note: short usage note in ${B} or null. ask: a ${B} situation/question that makes the learner say this phrase.
+- SOUND LIKE A LOCAL: when people in ${place} usually say it differently in everyday speech (a colloquial form, a common regional word, or well-known everyday slang — e.g. Spain "vale", "una caña", "guay"; Mexico "¿qué onda?", "padre", "ahorita"), the note says so in one short ${B} sentence quoting the ${T} form and when it's OK to use it (friends vs. strangers, casual vs. polite). Only widely used, non-vulgar expressions you are sure are current in ${place}; never invent slang. At most one such note per stage; null when the card already is the everyday form.
 - culture: at most one short, well-established, non-stereotyped fact about ${place} relevant to the stage, else null.
 - hint: a short ${B} nudge (may quote the first ${T} word of the answer).
 - Register must fit ${place} and the situation (formal/informal address as locals would use).`;
@@ -118,6 +119,7 @@ Check carefully:
 4. The register (formal/informal address, politeness) fits the situation in ${place}.
 5. Each check is clear and has exactly one correct answer among its options; the explanation matches the correct option. If a check cannot be fixed by editing text, drop it (value null on "stages.N.checks.M").
 6. teach.extras are NOT from the deck: each "target" must be correct, natural, everyday ${T} as said in ${place}, and "base" its accurate ${B} meaning. Fix a wrong or unnatural extra (path "stages.N.teach.extras.M.target" / ".base"), or set the target to null to drop it if unsure.
+7. Colloquial / slang mentions (in notes, extras or teach.text) must be genuinely current, widely used and non-vulgar in ${place}, with the right register advice. Remove any that are dated, from another region, offensive or doubtful.
 The ${T} strings in phrases target/options/expected come from the learner's deck and MUST NOT be changed.
 Respond with JSON only: {"verdict":"ok"|"fixed","fixes":[{"path":string,"value":string|null}],"issues":[string]}
 Paths use the draft's structure, e.g. "stages.0.teach.text", "stages.1.teach.culture", "stages.0.teach.phrases.2.note", "stages.0.checks.1.hint", "recap.3.base". Give the FULL corrected value for each fixed field. Use an empty fixes array if everything is correct.`;

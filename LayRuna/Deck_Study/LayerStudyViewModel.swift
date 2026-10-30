@@ -1,14 +1,15 @@
 // LayerStudyViewModel.swift
 // LayRuna - Layer Method Study Session ViewModel
 // AI Tutor grading with smart scoring and progress tracking
-// UPDATED: Using Whisper API for much more accurate speech recognition
+// UPDATED: AudioEngine + SpeechService (honest scoring, Azure pronunciation) and VoiceService
 // UPDATED: Full cloud sync integration with offline support
 
 import Foundation
 import SwiftUI
 import Combine
 import AVFoundation
-// NOTE: Using WhisperSpeechService (same as LayRunaCafé) for accurate speech recognition
+// NOTE: Plays and listens only through the core services: AudioEngine (mic), SpeechService
+// (recognition + pronunciation) and VoiceService (tutor voice).
 
 // MARK: - Study State
 
@@ -125,6 +126,7 @@ enum StudySessionError: LocalizedError {
     case recordingFailed(String)
     case evaluationFailed(String)
     case networkError
+    case connectionLost   // voice/speech service unreachable (spec #6: honest pause and retry)
     
     var errorDescription: String? {
         switch self {
@@ -142,6 +144,8 @@ enum StudySessionError: LocalizedError {
             return "tutor.error.evaluation_failed".localized(with: ["reason": reason])
         case .networkError:
             return "tutor.error.network_error".localized
+        case .connectionLost:
+            return "voice.connection_lost".localized
         }
     }
     
@@ -159,7 +163,7 @@ enum StudySessionError: LocalizedError {
             return "tutor.error.recording_try_again".localized
         case .evaluationFailed:
             return "tutor.error.evaluate_check_connection".localized
-        case .networkError:
+        case .networkError, .connectionLost:
             return "tutor.error.internet_for_pronunciation".localized
         }
     }
@@ -176,7 +180,7 @@ enum StudySessionError: LocalizedError {
     /// Errors where "Retry" makes sense (network, evaluation, recording).
     var isRetryable: Bool {
         switch self {
-        case .networkError, .evaluationFailed, .recordingFailed: return true
+        case .networkError, .evaluationFailed, .recordingFailed, .connectionLost: return true
         default: return false
         }
     }
@@ -219,6 +223,9 @@ class LayerStudyViewModel: ObservableObject {
     
     // NEW JAN 8: Tutor score for display in UI
     @Published var currentTutorScore: TutorScore?
+    
+    /// Words the pronunciation assessment flagged on the last answer (shown under "You said").
+    @Published var weakWords: [String] = []
     
     // NEW JAN 8: Recording timing for diagnostics
     private var recordingStartTime: Date?
@@ -307,25 +314,54 @@ class LayerStudyViewModel: ObservableObject {
     
     // NEW: Practice mode flag - when true, doesn't save progress or affect unlocks
     private let isPracticeMode: Bool
+
+    // Resume where you left off (learning_sessions kind "deck": card order, phase, review queue).
+    private var resumeUpdatedAt: Date?
+    private var reviewedSinceOpen = 0
+    private var deckSessionClosed = false
     
     // MARK: - Initialization
     
     init(layer: Layer, isPracticeMode: Bool = false) {
         self.layer = layer
         self.isPracticeMode = isPracticeMode
-        self.cards = layer.cards.shuffled()
+        // Layer decks run in deck order (sort_order), like the web app, so a position saved on one
+        // (layer_progress.card_index) means the same card on the other. Practice stays shuffled.
+        self.cards = isPracticeMode ? layer.cards.shuffled() : layer.cards.sorted { $0.sortOrder < $1.sortOrder }
         self.sessionStartTime = Date()
         
         // Don't restore progress for practice mode - start fresh
         if !isPracticeMode {
+            let cloud = ProgressService.shared.cachedLayerProgress[layer.code]
+                ?? ProgressService.shared.cachedLayerProgress[layer.code.lowercased()]
+            let cloudIndex = (cloud?.cardIndex ?? 0) > 0 && (cloud?.cardIndex ?? 0) < layer.cards.count ? (cloud?.cardIndex ?? 0) : 0
+            let cloudAt = cloud?.updatedAt.flatMap(Self.parseDate)
+            let localAt = (UserDefaults.standard.object(forKey: "layer_cardIndex_savedAt_\(layer.code)") as? Date)
+                ?? (UserDefaults.standard.object(forKey: "LayRuna_last_activity") as? Date)
+            /// Another device (web) got further since this device's copy: its position wins.
+            func cloudIsNewer(than date: Date?) -> Bool {
+                guard cloudIndex > 0, let cloudAt else { return false }
+                guard let date else { return true }
+                return cloudAt > date.addingTimeInterval(5)
+            }
             // Restore saved progress if available (use actual counts, not approximated)
             let savedIndex = UserDefaults.standard.integer(forKey: "layer_cardIndex_\(layer.code)")
             let savedTotalReviewed = UserDefaults.standard.integer(forKey: "layer_totalReviewed_\(layer.code)")
             let savedTotalCorrect = UserDefaults.standard.integer(forKey: "layer_totalCorrect_\(layer.code)")
-            if savedIndex > 0 && savedIndex < cards.count {
+            if let saved = LearningSessionStore.shared.loadLocal(DeckResumeState.self, kind: .deck, layerCode: layer.code),
+               applyDeckResume(saved.state) {
+                // Same cards in the same order, same phase and review queue as when the deck was left.
+                resumeUpdatedAt = saved.updatedAt
+                if cloudIsNewer(than: saved.updatedAt), !(currentPhase == .mainCards && currentCardIndex == cloudIndex) {
+                    applyCloudPosition(cloudIndex, cardsCorrect: cloud?.cardsCorrect)
+                }
+            } else if savedIndex > 0 && savedIndex < cards.count && !cloudIsNewer(than: localAt) {
                 self.currentCardIndex = savedIndex
                 self.totalReviewed = savedTotalReviewed > 0 ? savedTotalReviewed : savedIndex
                 self.totalCorrect = savedTotalCorrect
+            } else if cloudIndex > 0 {
+                // Part-done on another device / before a reinstall: never restart it at card 1.
+                applyCloudPosition(cloudIndex, cardsCorrect: cloud?.cardsCorrect)
             }
             
             // Load struggling words
@@ -346,6 +382,131 @@ class LayerStudyViewModel: ObservableObject {
         Task {
             await checkPermissionsOnStartup()
         }
+        // A newer position saved on another device (or before a reinstall).
+        if !isPracticeMode {
+            Task { [weak self] in await self?.checkServerDeckResume() }
+        }
+    }
+
+    // MARK: - Resume where you left off (deck)
+
+    private static func cardKey(_ c: LayerFlashcard) -> String {
+        c.targetText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Resume at `layer_progress.card_index` (deck order), e.g. a deck started on the web app.
+    private func applyCloudPosition(_ index: Int, cardsCorrect: Int?) {
+        cards = layer.cards.sorted { $0.sortOrder < $1.sortOrder }
+        currentPhase = .mainCards
+        showingMainSummary = false
+        reviewQueue = []
+        currentCardIndex = min(max(index, 0), max(cards.count - 1, 0))
+        totalReviewed = currentCardIndex
+        totalCorrect = min(max(cardsCorrect ?? 0, 0), currentCardIndex)
+        print("🔁 Deck \(layer.code): resuming at card \(currentCardIndex + 1) from layer_progress.card_index")
+    }
+
+    nonisolated private static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        if let d = f.date(from: s) { return d }
+        // Postgres microseconds ("…12:00:00.123456+00:00"): keep milliseconds.
+        guard let dot = s.firstIndex(of: ".") else { return nil }
+        let after = s[s.index(after: dot)...]
+        let digits = after.prefix { $0.isNumber }
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: String(s[..<dot]) + "." + String(digits.prefix(3)) + after.dropFirst(digits.count))
+    }
+
+    /// The position to save while the deck is part-done: the next main-phase card in deck order,
+    /// never equal to the card count while unfinished (same meaning as the web app's card_index).
+    private var resumeCardIndex: Int {
+        let last = max(cards.count - 1, 0)
+        switch currentPhase {
+        case .mainCards: return min(currentCardIndex + 1, last)
+        case .reviewCards: return last
+        }
+    }
+
+    /// Restores the saved order / phase / queue. False when it no longer fits the deck.
+    private func applyDeckResume(_ s: DeckResumeState) -> Bool {
+        let all = layer.cards
+        guard !all.isEmpty, !s.order.isEmpty, s.totalReviewed > 0 else { return false }
+        var pool: [String: [LayerFlashcard]] = Dictionary(grouping: all, by: Self.cardKey)
+        var ordered: [LayerFlashcard] = []
+        for k in s.order {
+            if var arr = pool[k], !arr.isEmpty {
+                ordered.append(arr.removeFirst())
+                pool[k] = arr
+            }
+        }
+        // The deck changed a lot since (other language content, regenerated deck): start as usual.
+        guard ordered.count * 2 >= all.count else { return false }
+        let usedIds = Set(ordered.map(\.id))
+        let newCards = all.filter { !usedIds.contains($0.id) }.shuffled()
+        let restoredCards = ordered + newCards
+        let queue = s.reviewQueue.compactMap { k in restoredCards.first { Self.cardKey($0) == k } }
+        switch s.phase {
+        case "review":
+            guard !queue.isEmpty, s.cardIndex >= 0, s.cardIndex < queue.count else { return false }
+            currentPhase = .reviewCards
+            currentCardIndex = s.cardIndex
+        case "summary":
+            guard !queue.isEmpty else { return false }
+            currentPhase = .mainCards
+            currentCardIndex = restoredCards.count
+            reviewQueueCount = queue.count
+            showingMainSummary = true
+        default:
+            if s.cardIndex >= ordered.count, newCards.isEmpty {
+                guard !queue.isEmpty else { return false }
+                currentPhase = .mainCards
+                currentCardIndex = restoredCards.count
+                reviewQueueCount = queue.count
+                showingMainSummary = true
+            } else {
+                currentPhase = .mainCards
+                currentCardIndex = min(max(s.cardIndex, 0), restoredCards.count - 1)
+            }
+        }
+        cards = restoredCards
+        reviewQueue = queue
+        totalReviewed = s.totalReviewed
+        totalCorrect = s.totalCorrect
+        print("🔁 Deck \(layer.code): resuming at card \(currentCardIndex + 1) (\(s.phase)), \(totalReviewed) reviewed, \(queue.count) to review")
+        return true
+    }
+
+    private func checkServerDeckResume() async {
+        guard let r = await LearningSessionStore.shared.load(DeckResumeState.self, kind: .deck, layerCode: layer.code) else { return }
+        // Only before the learner has done anything here, so a card never changes under them.
+        guard reviewedSinceOpen == 0, state == .ready, !showAnswer,
+              r.updatedAt > (resumeUpdatedAt ?? .distantPast).addingTimeInterval(1) else { return }
+        objectWillChange.send()
+        if applyDeckResume(r.state) {
+            resumeUpdatedAt = r.updatedAt
+            setTutorGreeting()
+        }
+    }
+
+    /// Saves the position (next card to show), debounced; immediate on close.
+    private func saveDeckResume(immediate: Bool = false) {
+        guard !isPracticeMode, !deckSessionClosed, totalReviewed > 0 else { return }
+        var s = DeckResumeState()
+        s.order = cards.map(Self.cardKey)
+        s.phase = showingMainSummary ? "summary" : (currentPhase == .reviewCards ? "review" : "main")
+        s.cardIndex = currentCardIndex
+        s.reviewQueue = reviewQueue.map(Self.cardKey)
+        s.totalReviewed = totalReviewed
+        s.totalCorrect = totalCorrect
+        LearningSessionStore.shared.save(s, kind: .deck, layerCode: layer.code, immediate: immediate)
+    }
+
+    /// Screen closed: the final save of where the deck stands.
+    func saveResumePosition() {
+        saveDeckResume(immediate: true)
     }
     
     // MARK: - Permission Checking
@@ -353,73 +514,13 @@ class LayerStudyViewModel: ObservableObject {
     /// Check permissions when view loads
     private func checkPermissionsOnStartup() async {
         isCheckingPermissions = true
-        
-        // Check microphone permission (iOS 17+ method)
-        if #available(iOS 17.0, *) {
-            let micStatus = AVAudioApplication.shared.recordPermission
-            if micStatus == .undetermined {
-                // Will be requested on first recording attempt
-            } else if micStatus == .denied {
-                // Show warning in tutor message but don't block yet
-                tutorMood = .concerned
-                tutorMessage = "tutor.need_microphone_access".localized
-            }
-        } else {
-            // Fallback for iOS 16 and earlier
-            let micStatus = AVAudioSession.sharedInstance().recordPermission
-            if micStatus == .denied {
-                tutorMood = .concerned
-                tutorMessage = "tutor.need_microphone_access".localized
-            }
+        // AudioEngine asks for the mic on the first spoken answer; here we only warn if it's already off.
+        if AVAudioApplication.shared.recordPermission == .denied {
+            tutorMood = .concerned
+            tutorMessage = "tutor.need_microphone_access".localized
         }
-        
-        // Note: We don't need iOS speech recognition permission since we're using Whisper API
-        // Just need microphone permission
-        
         isCheckingPermissions = false
     }
-    
-    /// Request microphone permission
-    private func requestMicrophonePermission() async -> Bool {
-        if #available(iOS 17.0, *) {
-            let status = AVAudioApplication.shared.recordPermission
-            
-            switch status {
-            case .granted:
-                return true
-            case .denied:
-                return false
-            case .undetermined:
-                return await withCheckedContinuation { continuation in
-                    AVAudioApplication.requestRecordPermission { granted in
-                        continuation.resume(returning: granted)
-                    }
-                }
-            @unknown default:
-                return false
-            }
-        } else {
-            // Fallback for iOS 16 and earlier
-            let status = AVAudioSession.sharedInstance().recordPermission
-            
-            switch status {
-            case .granted:
-                return true
-            case .denied:
-                return false
-            case .undetermined:
-                return await withCheckedContinuation { continuation in
-                    AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                        continuation.resume(returning: granted)
-                    }
-                }
-            @unknown default:
-                return false
-            }
-        }
-    }
-    
-    // Note: requestSpeechPermission removed - not needed for Whisper API
     
     /// Open device settings
     func openSettings() {
@@ -434,37 +535,23 @@ class LayerStudyViewModel: ObservableObject {
         currentError = nil
     }
     
-    // MARK: - Recording (Using Whisper API)
+    // MARK: - Recording (AudioEngine hands-free turn → SpeechService)
     
     func startRecording() {
-        guard let card = currentCard else { return }
-        
-        // Check permissions first
+        guard let card = currentCard, state != .recording, state != .evaluating else { return }
         Task {
-            // Check microphone permission (still needed for recording)
-            let micGranted = await requestMicrophonePermission()
-            guard micGranted else {
-                currentError = .microphonePermissionDenied
-                showError = true
-                tutorMood = .concerned
-                tutorMessage = "tutor.need_microphone_permission".localized
-                return
-            }
-            
-            // No need to check iOS speech recognition - we're using Whisper API!
-            // Just need microphone permission
-            
-            // All checks passed - start recording
             await startRecordingInternal(card: card)
         }
     }
     
     private func startRecordingInternal(card: LayerFlashcard) async {
+        VoiceService.shared.stop()
         state = .recording
         tutorMood = .listening
         tutorMessage = "tutor.listening".localized
         recognizedText = ""
         pronunciationScore = 0
+        weakWords = []
         currentTutorScore = nil  // Reset tutor score
         
         // NEW JAN 8: Track recording start time for diagnostics
@@ -483,11 +570,21 @@ class LayerStudyViewModel: ObservableObject {
         cardAttempts[cardId]?.attempts += 1
         
         do {
-            // Use WhisperSpeechService (same as Café - much better accuracy!)
-            try WhisperSpeechService.shared.startRecording()
-            print("🎤 Whisper: Recording started for '\(card.targetText)'")
+            // Hands-free: the turn ends by itself on silence; tapping the mic again ends it early.
+            try await AudioEngine.shared.startListening(
+                handsFree: true,
+                onSpeechStart: {},
+                onUtterance: { [weak self] utterance in self?.receiveUtterance(utterance) }
+            )
+            print("🎤 AudioEngine: listening for '\(card.targetText)'")
+        } catch AudioEngineError.microphoneDenied {
+            currentError = .microphonePermissionDenied
+            showError = true
+            tutorMood = .concerned
+            tutorMessage = "tutor.need_microphone_permission".localized
+            state = .ready
         } catch {
-            print("❌ Failed to start recording: \(error)")
+            print("❌ Failed to start listening: \(error)")
             currentError = .recordingFailed(error.localizedDescription)
             showError = true
             tutorMood = .concerned
@@ -496,17 +593,39 @@ class LayerStudyViewModel: ObservableObject {
         }
     }
     
+    /// Tap while listening: end the turn now.
     func stopRecording() {
-        // Stop WhisperSpeechService recording
-        WhisperSpeechService.shared.stopRecording()
-        
+        guard state == .recording else { return }
+        AudioEngine.shared.finishTurn()
+        // finishTurn delivers synchronously; if nothing was said there is no turn to score.
+        if state == .recording {
+            AudioEngine.shared.stopListening()
+            handleNothingHeard()
+        }
+    }
+    
+    /// Stops the mic and the tutor's voice (screen closed / navigating away).
+    func stopAudio() {
+        AudioEngine.shared.stopListening()
+        VoiceService.shared.stop()
+        if state == .recording { state = .ready }
+    }
+    
+    private func receiveUtterance(_ utterance: Utterance) {
+        guard state == .recording else { return }
+        AudioEngine.shared.stopListening()
         state = .evaluating
         tutorMood = .thinking
         tutorMessage = "tutor.checking".localized
-        
         Task {
-            await evaluateAndGrade()
+            await evaluateAndGrade(utterance)
         }
+    }
+    
+    private func handleNothingHeard() {
+        state = .ready
+        tutorMood = .encouraging
+        tutorMessage = "voice.didnt_catch".localized
     }
     
     // MARK: - Show Answer
@@ -547,7 +666,7 @@ class LayerStudyViewModel: ObservableObject {
     
     // MARK: - AI Tutor Evaluation & Grading (UPDATED JAN 8: TutorScore with 80/20 weighting)
     
-    private func evaluateAndGrade() async {
+    private func evaluateAndGrade(_ utterance: Utterance) async {
         guard let card = currentCard else { return }
         let cardId = card.id.uuidString
         
@@ -563,24 +682,27 @@ class LayerStudyViewModel: ObservableObject {
         // Get the expected text based on card orientation
         let session = UserSession.shared
         let expectedText: String
+        let spokenLocale: String
         if session.showTargetLanguageFirst {
             // If showing target first, user speaks base language
             expectedText = card.baseText
+            spokenLocale = session.baseLanguage.code
         } else {
             // Normal mode: user speaks target language
             expectedText = card.targetText
+            spokenLocale = session.targetLanguage.code
         }
         
         do {
-            // Use WhisperSpeechService (same as Café!) for transcription
-            let targetLang = String(UserSession.shared.targetLanguageShortCode.prefix(2)) // "es-ES" -> "es"
+            // Honest recognition: the expected answer never primes what is heard. It is passed only as
+            // the pronunciation reference (Azure scores how what was said compares to it).
+            let result = try await SpeechService.shared.recognize(utterance, locale: spokenLocale, reference: expectedText)
+            let transcribedText = result.text
             
-            // Transcribe the recorded audio with expected word as hint
-            let transcribedText = try await WhisperSpeechService.shared.transcribe(language: targetLang, expectedWord: expectedText)
-            
-            print("🎤 Whisper transcription: '\(transcribedText)'")
+            print("🎤 SpeechService transcription: '\(transcribedText)'")
             
             recognizedText = transcribedText
+            weakWords = result.pronunciation?.weakWords.map(\.word).filter { !$0.isEmpty } ?? []
             
             // FLASHCARD SCORING: Focus on RECALL, not perfect pronunciation!
             // Pronunciation practice happens in Café, flashcards are for memory recall!
@@ -629,34 +751,14 @@ class LayerStudyViewModel: ObservableObject {
                 matchingWords = expectedWords.union(spokenWords)
             }
             
-            // String similarity (very minor weight)
-            let similarity = stringSimilarity(cleanTranscribed, cleanExpected)
-            let pronunciationScore_raw = similarity
-            
-            // FLASHCARD FORMULA: 98% word match + 2% pronunciation
-            // If they said the right words, they get 90%+ automatically!
-            var finalScore = (wordMatchScore * 0.98) + (pronunciationScore_raw * 0.02)
-            
-            // MAJOR BOOST: If word match is 100%, give them 95% minimum!
-            if wordMatchScore >= 1.0 {
-                finalScore = max(finalScore, 0.95)
+            // Pronunciation component: Azure's assessment when the plan includes it, otherwise how close
+            // the recognised text is to the answer. No score floors — the score is what was heard.
+            let pronunciationScore_raw: Double
+            if let assessed = result.pronunciation {
+                pronunciationScore_raw = min(max(assessed.overall / 100, 0), 1)
+            } else {
+                pronunciationScore_raw = stringSimilarity(cleanTranscribed, cleanExpected)
             }
-            
-            // BOOST: If word match is 80%+, give them 85% minimum
-            if wordMatchScore >= 0.8 {
-                finalScore = max(finalScore, 0.85)
-            }
-            
-            // BOOST: If word match is 60%+, give them 70% minimum (at least they tried!)
-            if wordMatchScore >= 0.6 {
-                finalScore = max(finalScore, 0.70)
-            }
-            
-            print("🎯 FLASHCARD SCORING:")
-            print("   Expected: '\(cleanExpected)' | Transcribed: '\(cleanTranscribed)'")
-            print("   Word Match: \(Int(wordMatchScore * 100))%, Pronunciation: \(Int(pronunciationScore_raw * 100))%, Final: \(Int(finalScore * 100))%")
-            
-            pronunciationScore = finalScore  // Store combined score for UI
             
             // NEW JAN 8: Create TutorScore with 80% word match + 20% pronunciation
             // CRITICAL: Pass spokeBeforeFlip - if they flipped first, no mastery!
@@ -667,6 +769,11 @@ class LayerStudyViewModel: ObservableObject {
                 processingTimeMs: processingTimeMs
             )
             currentTutorScore = tutorScore
+            pronunciationScore = tutorScore.finalScore  // Same honest score drives the UI and mastery
+            
+            print("🎯 FLASHCARD SCORING:")
+            print("   Expected: '\(cleanExpected)' | Transcribed: '\(cleanTranscribed)'")
+            print("   Word Match: \(Int(wordMatchScore * 100))%, Pronunciation: \(Int(pronunciationScore_raw * 100))%\(result.pronunciation == nil ? " (text similarity)" : " (assessed)"), Final: \(Int(tutorScore.finalScore * 100))%")
             
             // Log mastery status with reason if blocked
             if let blockedReason = tutorScore.masteryBlockedReason {
@@ -731,6 +838,16 @@ class LayerStudyViewModel: ObservableObject {
             
             state = .showingResult
             
+        } catch SpeechError.nothingHeard {
+            handleNothingHeard()
+        } catch let speechError as SpeechError {
+            // .unavailable / .notSignedIn: honest pause — say so, never fall back to another engine.
+            print("❌ Speech unavailable: \(speechError.localizedDescription)")
+            currentError = .connectionLost
+            showError = true
+            tutorMood = .concerned
+            tutorMessage = "voice.connection_lost".localized
+            state = .ready
         } catch {
             print("❌ Evaluation failed: \(error)")
             
@@ -1128,6 +1245,7 @@ class LayerStudyViewModel: ObservableObject {
         currentTutorScore = nil  // Reset tutor score for next card
         
         currentCardIndex += 1
+        reviewedSinceOpen += 1
         
         // Check if we finished main cards
         if currentPhase == .mainCards && currentCardIndex >= cards.count {
@@ -1137,6 +1255,7 @@ class LayerStudyViewModel: ObservableObject {
                 // Show percentage summary before review (these cards will appear in "Drills for you")
                 reviewQueueCount = reviewQueue.count
                 showingMainSummary = true
+                saveDeckResume()
             }
             return
         }
@@ -1147,6 +1266,7 @@ class LayerStudyViewModel: ObservableObject {
             return
         }
         
+        saveDeckResume()
         state = .ready
         setCardIntro()
     }
@@ -1158,6 +1278,7 @@ class LayerStudyViewModel: ObservableObject {
         currentPhase = .reviewCards
         currentCardIndex = 0
         reviewQueue.shuffle()
+        saveDeckResume()
         tutorMood = .encouraging
         tutorMessage = "tutor.review_cards".localized.replacingOccurrences(of: "{count}", with: "\(reviewQueue.count)")
         state = .ready
@@ -1198,21 +1319,12 @@ class LayerStudyViewModel: ObservableObject {
     /// Speaks the answer side of the card (based on card orientation preference)
     func speakAnswer() {
         guard let card = currentCard else { return }
-        let session = UserSession.shared
-        Task {
-            if session.showTargetLanguageFirst {
-                // If showing target first, answer is base language
-                await ElevenLabsService.shared.speak(card.baseText, language: session.baseLanguageShortCode)
-            } else {
-                // Normal mode: answer is target language
-                let targetCode = session.targetLanguageCode
-                if let spelling = normalizedLetterSpeechText(card.targetText, languageCode: targetCode) {
-                    // Use deterministic device TTS for letter-name drills so "Listen Again" is stable.
-                    SpeechSynthesizerService.shared.speak(spelling, languageCode: targetCode)
-                } else {
-                    await ElevenLabsService.shared.speak(card.targetText, language: targetCode)
-                }
-            }
+        if UserSession.shared.showTargetLanguageFirst {
+            // If showing target first, answer is base language
+            speakBase(card.baseText)
+        } else {
+            // Normal mode: answer is target language
+            speakTarget(card.targetText)
         }
     }
     
@@ -1228,23 +1340,40 @@ class LayerStudyViewModel: ObservableObject {
     /// Speaks the prompt side of the card (based on card orientation preference)
     func speakPrompt() {
         guard let card = currentCard else { return }
-        let session = UserSession.shared
+        if UserSession.shared.showTargetLanguageFirst {
+            // If showing target first, prompt is target language
+            speakTarget(card.targetText)
+        } else {
+            // Normal mode: prompt is base language
+            speakBase(card.baseText)
+        }
+    }
+    
+    /// Target-language line in the tutor's native voice. Letter drills use the canonical letter name
+    /// so "Listen again" always sounds the same.
+    private func speakTarget(_ text: String) {
+        let line = normalizedLetterSpeechText(text, languageCode: UserSession.shared.targetLanguageCode) ?? text
+        say(line, kind: .phrase)
+    }
+    
+    /// Base-language line: the same tutor voice on the multilingual model (spec #12 — she keeps her accent).
+    private func speakBase(_ text: String) {
+        say(text, kind: .explanation)
+    }
+    
+    private func say(_ text: String, kind: VoiceService.Kind) {
+        guard state != .recording else { return }
         Task {
-            if session.showTargetLanguageFirst {
-                // If showing target first, prompt is target language
-                let targetCode = session.targetLanguageCode
-                if let spelling = normalizedLetterSpeechText(card.targetText, languageCode: targetCode) {
-                    SpeechSynthesizerService.shared.speak(spelling, languageCode: targetCode)
-                } else {
-                    await ElevenLabsService.shared.speak(card.targetText, language: targetCode)
-                }
-            } else {
-                // Normal mode: prompt is base language
-                await ElevenLabsService.shared.speak(card.baseText, language: session.baseLanguageShortCode)
+            do {
+                try await VoiceService.shared.speak(text, kind: kind)
+            } catch {
+                print("⚠️ VoiceService: \(error.localizedDescription)")
+                tutorMood = .concerned
+                tutorMessage = "voice.connection_lost".localized
             }
         }
     }
-
+    
     /// Returns canonical letter-name pronunciation text for spelling drills.
     /// Nil means "not a letter drill"; caller can use normal voice flow.
     private func normalizedLetterSpeechText(_ rawText: String, languageCode: String) -> String? {
@@ -1293,19 +1422,13 @@ class LayerStudyViewModel: ObservableObject {
     /// Legacy: Speaks the target language text (backward compatibility)
     func speakSpanish() {
         guard let card = currentCard else { return }
-        let langCode = UserSession.shared.targetLanguageShortCode
-        Task {
-            await ElevenLabsService.shared.speak(card.targetText, language: langCode)
-        }
+        say(card.targetText, kind: .phrase)
     }
     
     /// Legacy: Speaks the base language text (backward compatibility)
     func speakEnglish() {
         guard let card = currentCard else { return }
-        let langCode = UserSession.shared.baseLanguageShortCode
-        Task {
-            await ElevenLabsService.shared.speak(card.baseText, language: langCode)
-        }
+        speakBase(card.baseText)
     }
     
     // MARK: - Session Management
@@ -1331,6 +1454,10 @@ class LayerStudyViewModel: ObservableObject {
         LearningTracker.shared.recordWordsStudied(totalReviewed)
         
         // Clear card index and session counts so next time they start the layer fresh
+        if !isPracticeMode {
+            deckSessionClosed = true
+            LearningSessionStore.shared.delete(kind: .deck, layerCode: layer.code)
+        }
         UserDefaults.standard.set(0, forKey: "layer_cardIndex_\(layer.code)")
         UserDefaults.standard.set(0, forKey: "layer_totalCorrect_\(layer.code)")
         UserDefaults.standard.set(0, forKey: "layer_totalReviewed_\(layer.code)")
@@ -1381,6 +1508,9 @@ class LayerStudyViewModel: ObservableObject {
         
         let cardIndexKey = "layer_cardIndex_\(layer.code)"
         let accuracyKey = "layer_accuracy_\(layer.code)"
+        // Part-done: the next card (saveProgress runs right after a card is graded). The completion
+        // save keeps writing what it always did.
+        let indexToSave = state == .completed ? currentCardIndex : resumeCardIndex
         
         UserDefaults.standard.set(totalCorrect, forKey: "layer_totalCorrect_\(layer.code)")
         UserDefaults.standard.set(totalReviewed, forKey: "layer_totalReviewed_\(layer.code)")
@@ -1393,7 +1523,8 @@ class LayerStudyViewModel: ObservableObject {
         }
         
         // Save current card index for resume
-        UserDefaults.standard.set(currentCardIndex, forKey: cardIndexKey)
+        UserDefaults.standard.set(indexToSave, forKey: cardIndexKey)
+        UserDefaults.standard.set(Date(), forKey: "layer_cardIndex_savedAt_\(layer.code)")
         
         // Update last activity
         UserDefaults.standard.set(Date(), forKey: "LayRuna_last_activity")
@@ -1429,7 +1560,7 @@ class LayerStudyViewModel: ObservableObject {
             await ProgressService.shared.saveLayerProgress(
                 layerCode: layer.code,
                 progress: isFullyMastered ? 0.9 : min(0.89, completionProgress),
-                cardIndex: currentCardIndex,
+                cardIndex: indexToSave,
                 cardsCorrect: totalCorrect,
                 cardsReviewed: totalReviewed,
                 strugglingWords: Array(strugglingWords)
@@ -1491,6 +1622,11 @@ class LayerStudyViewModel: ObservableObject {
         showError = false
         currentError = nil
         sessionStartTime = Date()  // Reset session timer
+        showingMainSummary = false
+        if !isPracticeMode {
+            deckSessionClosed = false
+            LearningSessionStore.shared.delete(kind: .deck, layerCode: layer.code)
+        }
         
         UserDefaults.standard.set(0, forKey: "layer_cardIndex_\(layer.code)")
         UserDefaults.standard.set(0, forKey: "layer_totalCorrect_\(layer.code)")

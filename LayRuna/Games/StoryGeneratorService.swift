@@ -59,12 +59,13 @@ enum StoryGeneratorService {
         let characterName = memory.studentName?.trimmingCharacters(in: .whitespaces).isEmpty == false
             ? memory.studentName!
             : "Diego"
-        let interests = memory.interests.prefix(3).joined(separator: ", ")
+        let interests = Array(memory.interests.prefix(3))
         let targetLang = localeName(for: targetLanguageCode)
         
         if let segments = await generateViaAI(
             category: category,
             targetWords: targetWords,
+            targetLanguageCode: String(targetLanguageCode.prefix(2)),
             targetLang: targetLang,
             baseLang: baseLanguageName,
             characterName: characterName,
@@ -88,130 +89,42 @@ enum StoryGeneratorService {
     
     // MARK: - AI generation
     
+    /// Story text + image prompts from the `ai-tutor` edge function (`story`; prompt in brain/assist.ts).
     private static func generateViaAI(
         category: StoryCategory,
         targetWords: [String],
+        targetLanguageCode: String,
         targetLang: String,
         baseLang: String,
         characterName: String,
-        interests: String
+        interests: [String]
     ) async -> [StorySegment]? {
-        guard LayRunaConfig.openAIKey.isEmpty == false else { return nil }
-        
-        let wordList = targetWords.prefix(8).joined(separator: ", ")
-        let categoryInstruction: String
-        switch category {
-        case .history:
-            categoryInstruction = "The story MUST be about history and culture: connections between \(baseLang) and \(targetLang), exploration, shared events, or how languages met. No food/cooking focus unless it’s a historical moment."
-        case .travel:
-            categoryInstruction = "The story MUST be a travel story: airport, hotel, beach, market, new city, or a trip. Scenes and plot must center on traveling, not on the learner’s hobbies."
-        case .dailyLife:
-            categoryInstruction = "The story MUST be everyday life: morning routine, café, meeting friends, shopping, home, work. You may lightly mention the learner’s interests (e.g. food) only if it fits this setting."
-        case .fantasy:
-            categoryInstruction = "The story MUST be light fantasy: castle, quest, magic, a small adventure. Keep it simple and evocative. No real-world hobbies as the main theme."
-        case .popCulture:
-            categoryInstruction = "The story MUST be pop culture: music, film, city life, a concert, a movie reference, or meeting someone at a cool spot. Not centered on food or cooking unless it’s a quick line."
-        }
-        
-        let interestsRule: String
-        if interests.isEmpty {
-            interestsRule = ""
-        } else {
-            interestsRule = "- Optional light touch only: you MAY mention the learner’s interests (\(interests)) in at most ONE segment, or not at all. The chosen category must define the story; do not make every story about the same topic (e.g. not every story about paella or food)."
-        }
-        
-        let systemPrompt = """
-You are an expert language-learning content writer. Write a SHORT immersive story in \(targetLang) only.
-
-CRITICAL: The story theme and setting MUST match the chosen category. Balance variety: do not repeat the same topic (e.g. paella, cooking) across stories. Each category should feel distinct.
-
-RULES:
-- Exactly 4 segments. Each segment is 1-2 sentences (max 25 words per segment).
-- Main character: \(characterName). Use their name in the story.
-\(interestsRule)
-- You MUST use these vocabulary words naturally (at least 6 different ones across the story): \(wordList)
-- \(categoryInstruction)
-
-For each segment you must also provide an IMAGE_PROMPT for generating an illustration. The image should:
-1) Show the scene literally (who, where, what is happening — e.g. "Three friends meeting at a sunny beach, waving").
-2) Chain-link to the vocabulary: visually suggest or highlight the KEY WORD(S) from this segment so the learner remembers the word by linking it to the image. Be explicit (e.g. "with a speech bubble saying 'hola'" or "clearly showing them ordering coffee").
-3) Style: simple, clear, friendly illustration suitable for language learning. No text in the image except if it helps the vocabulary link.
-Keep each IMAGE_PROMPT to 1-2 sentences in English, under 150 characters.
-
-Output format — use EXACTLY this. No other text before or after:
-SEGMENT_1
-[first segment text in \(targetLang)]
-IMAGE_PROMPT_1
-[image prompt in English: scene + vocabulary chain-link]
-SEGMENT_2
-[second segment text]
-IMAGE_PROMPT_2
-[image prompt]
-SEGMENT_3
-[third segment text]
-IMAGE_PROMPT_3
-[image prompt]
-SEGMENT_4
-[fourth segment text]
-IMAGE_PROMPT_4
-[image prompt]
-"""
-        
         do {
-            let response = try await LayRunaAIService.shared.chat(
-                systemPrompt: systemPrompt,
-                turns: [LayRunaAIService.ChatTurn(role: "user", content: "Generate the story now.")],
-                maxTokens: 520,
-                temperature: 0.7
+            let generated = try await AssistService.shared.story(
+                category: category.rawValue,
+                targetLang: targetLanguageCode,
+                targetLanguageName: targetLang,
+                baseLanguageName: baseLang,
+                targetWords: Array(targetWords.prefix(8)),
+                characterName: characterName,
+                interests: interests
             )
-            return parseAIStoryResponse(response)
+            let defaultKeys = ["beach_friends_meet", "cafe_order", "market_buy", "city_meet", "history_cultures", "fantasy_quest", "scene"]
+            let segments = generated.enumerated().compactMap { idx, segment -> StorySegment? in
+                let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                let prompt = segment.imagePrompt?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return StorySegment(
+                    text: text,
+                    imageKey: defaultKeys[min(idx, defaultKeys.count - 1)],
+                    imagePrompt: (prompt?.isEmpty ?? true) ? nil : String(prompt!.prefix(200))
+                )
+            }
+            return segments.count >= 3 ? segments : nil
         } catch {
             print("⚠️ StoryGeneratorService: AI failed \(error), using curated.")
             return nil
         }
-    }
-    
-    private static func parseAIStoryResponse(_ raw: String) -> [StorySegment]? {
-        let blocks = raw.components(separatedBy: "SEGMENT_")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var segments: [StorySegment] = []
-        let defaultKeys = ["beach_friends_meet", "cafe_order", "market_buy", "city_meet", "history_cultures", "fantasy_quest", "scene"]
-        for (idx, block) in blocks.enumerated() {
-            let lines = block.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            guard !lines.isEmpty else { continue }
-            var textLines: [String] = []
-            var imageKey = defaultKeys[min(idx, defaultKeys.count - 1)]
-            var imagePrompt: String?
-            var pastNumber = false
-            var promptLines: [String] = []
-            var collectingPrompt = false
-            for line in lines {
-                if line == "1" || line == "2" || line == "3" || line == "4" { pastNumber = true; continue }
-                if line.hasPrefix("IMAGE_PROMPT_") { collectingPrompt = true; continue }
-                if collectingPrompt {
-                    if !line.isEmpty { promptLines.append(line) }
-                    continue
-                }
-                if pastNumber && !line.isEmpty {
-                    if line.contains("_") && line.count < 35 && !line.contains(".") {
-                        imageKey = line.lowercased().replacingOccurrences(of: " ", with: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" }
-                        if imageKey.isEmpty { imageKey = "scene" }
-                    } else {
-                        textLines.append(line)
-                    }
-                }
-            }
-            if !promptLines.isEmpty {
-                imagePrompt = promptLines.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                if imagePrompt!.count > 200 { imagePrompt = String(imagePrompt!.prefix(200)) }
-            }
-            let text = textLines.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty {
-                segments.append(StorySegment(text: text, imageKey: imageKey.isEmpty ? "scene" : imageKey, imagePrompt: imagePrompt))
-            }
-        }
-        return segments.count >= 3 ? segments : nil
     }
     
     // MARK: - Curated fallbacks (coherent, immersive)

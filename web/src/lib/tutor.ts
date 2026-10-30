@@ -2,7 +2,7 @@
 // the server — no keys in the client). Until it's deployed, or if it fails, a
 // local scripted tutor runs the same MODEL → ELICIT → RECAST loop in the target
 // language, with the translation rendered from the same template in the base language.
-import { supabase, type Card, type TutorMemory } from "./supabase";
+import type { Card, TutorMemory } from "./supabase";
 import { TUTOR_LINES, type Language, type TutorLines } from "../data/languages";
 import { firstForm } from "./cards";
 
@@ -52,24 +52,11 @@ export function buildSystemPrompt(o: { tutorName: string; persona: string; targe
   ].join("\n");
 }
 
-let aiUnavailable = false; // set after the function is missing/misconfigured, for this session
 
-async function remoteReply(system: string, history: ChatMsg[], baseName: string, targetName: string): Promise<TutorReply | null> {
-  if (aiUnavailable) return null;
-  try {
-    const { data, error } = await supabase.functions.invoke("ai-tutor", {
-      body: { mode: "chat", system, baseLanguageName: baseName, targetLanguageName: targetName, messages: history.slice(-12).map((m) => ({ role: m.fromUser ? "user" : "assistant", content: m.text })) },
-    });
-    if (error || !data?.reply) {
-      const status = (error as { context?: { status?: number } } | null)?.context?.status;
-      if (status === 404 || status === 500 || status === 401) aiUnavailable = true;
-      return null;
-    }
-    return { text: data.reply, translation: data.translation ?? "", corrections: data.corrections ?? [], suggestions: data.suggestions ?? [], ai: true };
-  } catch {
-    aiUnavailable = true;
-    return null;
-  }
+// The open `chat` mode was removed from ai-tutor (phase 1): the Café runs on `cafe_turn`.
+// This legacy template fallback goes away with the phase-3 Café rebuild ("no fake fallbacks").
+async function remoteReply(_system: string, _history: ChatMsg[], _baseName: string, _targetName: string): Promise<TutorReply | null> {
+  return null;
 }
 
 const fill = (tpl: string, vars: Record<string, string>) => Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), tpl);

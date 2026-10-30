@@ -52,6 +52,8 @@ export interface AppState extends LocalPrefs {
   syncError: string | null;
   /** What the tutor remembers (tutor_memory, shared with iOS). */
   tutorMemory: db.TutorMemory | null;
+  /** layer_progress was loaded from the cloud (mid-deck position saves need the real row values). */
+  progressLoaded: boolean;
 }
 
 const initialState = (): AppState => ({
@@ -59,7 +61,7 @@ const initialState = (): AppState => ({
   phase: "loading", userId: null, email: "", name: "", onboarded: false,
   baseLang: guessBase(), targetLang: LANGUAGES[2], placement: null, tier: "free",
   xp: 0, streak: 0, longestStreak: 0, lastStudyDate: null, studySeconds: 0,
-  layers: {}, decks: {}, decksLoading: false, syncError: null, tutorMemory: null,
+  layers: {}, decks: {}, decksLoading: false, syncError: null, tutorMemory: null, progressLoaded: false,
 });
 
 /** Device locale → base language, as iOS does on first launch. */
@@ -137,6 +139,7 @@ function useAppStore() {
         tutorId: profile?.tutor_personality_id ?? prefs.tutorId,
         pace: profile?.learning_pace ?? prefs.pace,
         tutorMemory,
+        progressLoaded: true,
         syncError: null,
       }));
     } catch (e) {
@@ -162,6 +165,16 @@ function useAppStore() {
       if (event === "PASSWORD_RECOVERY") set((s) => ({ ...s, phase: "recovery" }));
       if (event === "SIGNED_OUT" || !session) { set(() => ({ ...initialState(), phase: "signedOut" })); return; }
       if (event === "INITIAL_SESSION" || event === "SIGNED_IN") setTimeout(() => hydrate(session), 0);
+      // A saved session the server no longer accepts (revoked/expired refresh token) would leave
+      // the app looking signed in while every call fails: confirm it once and sign out if dead.
+      if (event === "INITIAL_SESSION") {
+        setTimeout(async () => {
+          const { error } = await db.supabase.auth.getUser();
+          if (error && (error.status === 401 || error.status === 403 || /session|jwt|token/i.test(error.message))) {
+            await db.supabase.auth.signOut({ scope: "local" });
+          }
+        }, 0);
+      }
     });
     return () => sub.subscription.unsubscribe();
   }, [hydrate, set]);
@@ -256,7 +269,7 @@ function useAppStore() {
       const progress = Math.max(prev.progress, full ? 0.9 : Math.min(accuracy * 0.89, 0.89));
       const score = Math.round(accuracy * 100);
       const xp = r.xp + 50 + (score >= 90 ? 100 : 0);
-      const next: LayerProgress = { ...prev, progress, cardsCorrect: prev.cardsCorrect + r.correct, cardsReviewed: prev.cardsReviewed + r.reviewed, bestScore: Math.max(prev.bestScore, score) };
+      const next: LayerProgress = { ...prev, progress, cardsCorrect: prev.cardsCorrect + r.correct, cardsReviewed: prev.cardsReviewed + r.reviewed, bestScore: Math.max(prev.bestScore, score), cardIndex: r.total, strugglingWords: r.drills.map((d) => d.expected), updatedAt: new Date().toISOString() };
       const layers = { ...s.layers, [code]: next };
       const drillKeys = new Set(r.drills.map((d) => d.expected));
       set((x) => ({
@@ -273,6 +286,20 @@ function useAppStore() {
       } catch (e) { fail(e); }
       pushFluency(layers, s.placement);
       return { xp, passed: full };
+    },
+
+    /**
+     * Part-done deck: remember the card position (layer_progress.card_index) so the deck reopens
+     * there on any device. Everything else in the row is sent back as loaded (the RPC overwrites
+     * counts and struggling words; progress only ever goes up), so only the position changes.
+     */
+    saveDeckPosition: (code: string, cardIndex: number) => {
+      const s = ref.current;
+      if (!s.userId || !s.progressLoaded) return;
+      const prev = s.layers[code] ?? emptyProgress();
+      const next: LayerProgress = { ...prev, cardIndex, updatedAt: new Date().toISOString() };
+      set((x) => ({ ...x, layers: { ...x.layers, [code]: { ...(x.layers[code] ?? emptyProgress()), cardIndex, updatedAt: next.updatedAt } } }));
+      db.saveLayerProgress(s.userId, code, next, cardIndex, prev.strugglingWords ?? []).catch((e) => console.warn("[deck position]", e?.message ?? e));
     },
 
     /** Review-queue session: counts toward today's words and the streak (history is saved per card). */

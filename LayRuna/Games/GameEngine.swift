@@ -502,24 +502,23 @@ class GameVocabularyService {
 }
 
 // MARK: - Tutor Voice Service
-// Provides the user's selected tutor voice for use across the entire app
+// The selected tutor's voice for the games. A thin wrapper over the core VoiceService (server
+// ElevenLabs, cached, played through AudioEngine). No fallback voice: if the voice can't be reached
+// `unavailableMessage` is set and `.voiceUnavailableBanner()` shows "Connection lost — try again".
 
 @MainActor
-class TutorVoiceService {
+final class TutorVoiceService: ObservableObject {
     static let shared = TutorVoiceService()
+    
+    /// Set when the last line couldn't be spoken; cleared by the banner or the next successful line.
+    @Published var unavailableMessage: String?
+    @Published private(set) var isSpeaking = false
     
     private init() {}
     
     /// Get the currently selected tutor's personality ID
     var currentTutorId: String {
-        UserDefaults.standard.string(forKey: "tutorPersonalityId") ?? "friendly"
-    }
-    
-    /// Get the ElevenLabs voice ID for the current tutor and target language
-    var currentVoiceId: String {
-        let lang = UserDefaults.standard.string(forKey: "targetLanguageDbCode")
-            ?? UserDefaults.standard.string(forKey: "targetLanguageCode") ?? "en"
-        return TutorVoiceCatalog.resolvedVoiceId(personalityId: currentTutorId, languageCode: lang)
+        UserSession.shared.activeTutor.id
     }
     
     /// Get the current tutor's display name
@@ -527,26 +526,58 @@ class TutorVoiceService {
         TutorPersonalityLibrary.get(by: currentTutorId)?.displayName ?? "tutor.friendly.name".localized
     }
     
-    /// Speak text using the user's selected tutor voice (ElevenLabs when ready; iOS TTS fallback)
-    func speak(_ text: String, language: String = "es") async {
-        await ElevenLabsService.shared.speak(text, language: language, personalityId: currentTutorId)
+    /// Speaks text in the active tutor's native voice for the language being learned and returns when
+    /// she has finished. `language` is kept for call-site compatibility: VoiceService always uses the
+    /// learner's target dialect. Returns false (and sets `unavailableMessage`) if the voice is unavailable.
+    @discardableResult
+    func speak(_ text: String, language: String = "") async -> Bool {
+        isSpeaking = true
+        defer { isSpeaking = false }
+        do {
+            try await VoiceService.shared.speak(text, kind: text.count <= 80 ? .phrase : .explanation)
+            unavailableMessage = nil
+            return true
+        } catch {
+            print("⚠️ TutorVoiceService: \(error.localizedDescription)")
+            unavailableMessage = LearnerTurn.message(for: error)
+            return false
+        }
     }
     
     /// Speak with completion callback
-    func speak(_ text: String, language: String = "es", completion: @escaping () -> Void) async {
+    func speak(_ text: String, language: String = "", completion: @escaping () -> Void) async {
         await speak(text, language: language)
         completion()
     }
     
-    /// Stop any current speech
-    func stop() {
-        ElevenLabsService.shared.stop()
+    /// Starts fetching a line so it plays instantly later.
+    func prefetch(_ text: String) {
+        VoiceService.shared.prefetch(text)
     }
     
-    /// Check if currently speaking
-    var isSpeaking: Bool {
-        ElevenLabsService.shared.isSpeaking
+    /// Stop any current speech
+    func stop() {
+        VoiceService.shared.stop()
+        isSpeaking = false
     }
+}
+
+/// Shows the shared "Connection lost — try again" banner when the tutor's voice is unavailable.
+private struct VoiceUnavailableBanner: ViewModifier {
+    @ObservedObject private var voice = TutorVoiceService.shared
+    
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if let message = voice.unavailableMessage {
+                RecoveryBannerView(message: message, onDismiss: { voice.unavailableMessage = nil })
+            }
+        }
+    }
+}
+
+extension View {
+    /// Overlays the voice-unavailable banner (games and drills that speak through TutorVoiceService).
+    func voiceUnavailableBanner() -> some View { modifier(VoiceUnavailableBanner()) }
 }
 
 // MARK: - Game Level Model

@@ -6,6 +6,7 @@ struct PersonalityPickerView: View {
     @Binding var selected: TutorPersonality
     @Environment(\.dismiss) private var dismiss
     @State private var previewingVoice: String? = nil
+    @State private var previewMessage: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -16,6 +17,10 @@ struct PersonalityPickerView: View {
                     VStack(spacing: LayRunaTheme.Spacing.lg) {
                         // Header
                         headerSection
+                        
+                        if let message = previewMessage {
+                            RecoveryBannerView(message: message, onDismiss: { previewMessage = nil })
+                        }
                         
                         // Personality Cards
                         ForEach(TutorPersonalityLibrary.all) { personality in
@@ -43,6 +48,7 @@ struct PersonalityPickerView: View {
             }
             .navigationTitle("nav.choose_tutor".localized)
             .navigationBarTitleDisplayMode(.inline)
+            .onDisappear { VoiceService.shared.stop() }
             .toolbarBackground(LayRunaTheme.Purple.surface.opacity(0.92), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
@@ -119,15 +125,18 @@ struct PersonalityPickerView: View {
 
     private func previewVoice(_ personality: TutorPersonality) {
         previewingVoice = personality.id
+        previewMessage = nil
         
         // Play a sample greeting in the user's target language so they hear how the tutor will sound
         Task {
             let sampleText = getSampleGreeting(for: personality)
-            await ElevenLabsService.shared.speak(sampleText, language: targetLanguageCode, personalityId: personality.id)
-            
-            await MainActor.run {
-                previewingVoice = nil
+            do {
+                try await VoiceService.shared.speak(sampleText, kind: .phrase, personalityId: personality.id)
+            } catch {
+                print("⚠️ Voice preview unavailable: \(error.localizedDescription)")
+                previewMessage = LearnerTurn.message(for: error)
             }
+            previewingVoice = nil
         }
     }
     

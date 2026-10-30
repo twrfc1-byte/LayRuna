@@ -2,7 +2,8 @@
 //  MinimalPairDrillView.swift
 //  LayRuna
 //
-//  Simple drill flow: play correct word, user repeats, compare with Whisper.
+//  Simple drill flow: play correct word (VoiceService), user repeats (AudioEngine hands-free turn),
+//  compare with SpeechService in the learner's target locale.
 //
 
 import SwiftUI
@@ -17,8 +18,9 @@ struct MinimalPairDrillView: View {
     @State private var lastTranscription = ""
     @State private var lastScore: Double?
     
-    private var targetLang: String {
-        String(UserSession.shared.targetLanguageShortCode.prefix(2))
+    /// BCP-47 locale of the language being learned (e.g. "fr-FR").
+    private var targetLocale: String {
+        UserSession.shared.targetLanguage.code
     }
     
     var body: some View {
@@ -109,7 +111,11 @@ struct MinimalPairDrillView: View {
                 .disabled(isPlaying)
                 
                 Button {
-                    Task { await recordAndCompare(expected: drill.expected) }
+                    if isRecording {
+                        LearnerTurn.shared.end()   // tap again: finish the turn now
+                    } else {
+                        Task { await recordAndCompare(expected: drill.expected) }
+                    }
                 } label: {
                     Label(isRecording ? "drills.recording".localized : "drills.record".localized, systemImage: "mic.fill")
                         .frame(maxWidth: .infinity)
@@ -117,7 +123,7 @@ struct MinimalPairDrillView: View {
                         .background(isRecording ? Color.gray.opacity(0.3) : Color.orange.opacity(0.3))
                         .cornerRadius(12)
                 }
-                .disabled(isRecording)
+                .disabled(isPlaying)
             }
             .padding(.horizontal)
             
@@ -146,41 +152,42 @@ struct MinimalPairDrillView: View {
         .padding(.top, 24)
         .presentationDetents([.medium, .large])
         .onDisappear {
-            WhisperSpeechService.shared.stopRecording()
+            LearnerTurn.shared.cancel()
             TutorVoiceService.shared.stop()
         }
+        .voiceUnavailableBanner()
     }
     
     private func playExpected(_ text: String) {
         isPlaying = true
         Task {
-            await TutorVoiceService.shared.speak(text, language: targetLang)
+            await TutorVoiceService.shared.speak(text)
             await MainActor.run { isPlaying = false }
         }
     }
     
     private func recordAndCompare(expected: String) async {
-        await MainActor.run { isRecording = true; lastTranscription = ""; lastScore = nil }
+        TutorVoiceService.shared.stop()
+        isRecording = true; lastTranscription = ""; lastScore = nil
         do {
-            try WhisperSpeechService.shared.startRecording()
-            try await Task.sleep(nanoseconds: 3_000_000_000)
-            WhisperSpeechService.shared.stopRecording()
-            try await Task.sleep(nanoseconds: 800_000_000)
-            let transcribed = try await WhisperSpeechService.shared.transcribe(language: targetLang, expectedWord: expected)
+            let utterance = try await LearnerTurn.shared.listen()
+            isRecording = false
+            let result = try await SpeechService.shared.recognize(utterance, locale: targetLocale, reference: expected)
             let cleanExpected = expected.lowercased().trimmingCharacters(in: .punctuationCharacters).trimmingCharacters(in: .whitespaces)
-            let cleanSaid = transcribed.lowercased().trimmingCharacters(in: .punctuationCharacters).trimmingCharacters(in: .whitespaces)
-            let score = stringSimilarity(cleanSaid, cleanExpected)
-            await MainActor.run {
-                lastTranscription = transcribed.isEmpty ? "—" : transcribed
-                lastScore = score
-                isRecording = false
+            let cleanSaid = result.text.lowercased().trimmingCharacters(in: .punctuationCharacters).trimmingCharacters(in: .whitespaces)
+            var score = stringSimilarity(cleanSaid, cleanExpected)
+            if let assessed = result.pronunciation {
+                // Same blend as flashcards: 80% what was said, 20% how it was pronounced.
+                score = score * 0.8 + min(max(assessed.overall / 100, 0), 1) * 0.2
             }
+            lastTranscription = result.text.isEmpty ? "—" : result.text
+            lastScore = score
+        } catch is CancellationError {
+            isRecording = false
         } catch {
-            await MainActor.run {
-                lastTranscription = "drills.error".localized
-                lastScore = nil
-                isRecording = false
-            }
+            lastTranscription = LearnerTurn.message(for: error)
+            lastScore = nil
+            isRecording = false
         }
     }
 }

@@ -15,9 +15,12 @@ export interface Reteach { text: string; example: { target: string; base: string
 export interface CheckResult { correct: boolean; score: number; feedback: string; corrected: string }
 export interface Correction { wrong: string; right: string; tip: string }
 export interface CafeTurn {
-  reply: string; translation: string; corrections: Correction[]; coachTip: string | null; suggestions: string[];
+  reply: string; translation: string; corrections: Correction[]; coachTip: string | null; localTip?: string | null; suggestions: string[];
   stageComplete: boolean; nextStageIndex: number; sceneOver: boolean; stageTitle: string;
+  /** Phase 1: the scenario's key phrases (≤ 3 per stage, ≤ 15) and the cumulative card ids said. */
+  keyPhrases?: KeyPhrase[]; keySaid?: string[];
 }
+export interface KeyPhrase { cardId: string; target: string; base: string; said: boolean }
 export interface ScenarioInfo { layerCode: string; kind: string; title: string; summary: string; stages: { id: string; title: string }[] }
 export interface Insight { id: string; text: string; lang: string; kind: "style" | "struggle" | "strength" | "interest" | "pace"; edited?: boolean }
 export interface LearnerProfile {
@@ -59,10 +62,10 @@ export const brain = {
   lessonPlan: (base: ReturnType<typeof shared>) => call<LessonPlan>({ mode: "lesson_plan", ...base }),
   reteach: (base: ReturnType<typeof shared>, stageId: string, check: Check, learnerAnswer: string) =>
     call<Reteach>({ mode: "lesson_reteach", ...base, stageId, check, learnerAnswer }),
-  checkAnswer: (p: { targetLang: string; baseLang: string; prompt: string; expected: string[]; learnerAnswer: string }) =>
+  checkAnswer: (p: { targetLang: string; baseLang: string; prompt: string; expected: string[]; learnerAnswer: string; region?: string }) =>
     call<CheckResult>({ mode: "check_answer", ...p }),
-  cafeTurn: (base: ReturnType<typeof shared>, stageIndex: number, messages: { role: "user" | "assistant"; content: string }[], usedWords: string[]) =>
-    call<CafeTurn>({ mode: "cafe_turn", ...base, stageIndex, messages: messages.slice(-16), usedWords }),
+  cafeTurn: (base: ReturnType<typeof shared>, stageIndex: number, messages: { role: "user" | "assistant"; content: string }[], usedWords: string[], keySaid?: string[]) =>
+    call<CafeTurn>({ mode: "cafe_turn", ...base, stageIndex, messages: messages.slice(-16), usedWords, ...(keySaid ? { keySaid } : {}) }),
   profileUpdate: (source: "lesson" | "cafe", layerCode: string, baseLang: string, targetLang: string, events: SessionEvents) =>
     call<{ profile: LearnerProfile }>({ mode: "profile_update", source, layerCode, baseLang, targetLang, events }).catch(() => null),
   /** Custom phrases: base or target text → natural native phrasing. */

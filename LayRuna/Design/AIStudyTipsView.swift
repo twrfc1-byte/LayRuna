@@ -743,126 +743,38 @@ class AIStudyTipsViewModel: ObservableObject {
     }
     
     private func generateAITips(context: String) async -> [StudyTip] {
-        // Try to use OpenAI for personalized tips
-        guard let apiKey = Optional(LayRunaConfig.openAIKey),
-              !apiKey.isEmpty else {
-            print("⚠️ No OpenAI API key - using rule-based tips")
-            return generateRuleBasedTips()
-        }
-        
-        // ✅ Get user's base language for generating tips in their native language
+        // Personalized tips come from the `ai-tutor` edge function (`study_tips`), written in the
+        // user's base (UI) language. Rule-based tips are the fallback.
         let baseLanguageName = await MainActor.run {
             LocalizationService.shared.currentLanguageName
         }
         
-        let prompt = """
-        You are a language learning coach. Based on the following learner profile, generate 3-4 highly personalized study tips in \(baseLanguageName).
-        
-        IMPORTANT: Generate all tips in \(baseLanguageName), not English. The user speaks \(baseLanguageName).
-        
-        LEARNER PROFILE:
-        \(context)
-        
-        Generate tips that are:
-        1. Specific to their level and progress
-        2. Related to their interests and goals if known
-        3. Actionable with concrete suggestions
-        4. Encouraging but honest
-        5. Written in \(baseLanguageName)
-        
-        Respond in JSON format only:
-        [
-            {
-                "title": "Short catchy title in \(baseLanguageName)",
-                "content": "2-3 sentence tip content in \(baseLanguageName)",
-                "action": "Specific action they can take in \(baseLanguageName)",
-                "icon": "SF Symbol name (like star.fill, book.fill, mic.fill)",
-                "color": "blue, green, orange, purple, red, or yellow"
-            }
-        ]
-        """
-        
         do {
-            let url = URL(string: "https://api.openai.com/v1/chat/completions")!
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.addValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-            request.addValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.timeoutInterval = 30
-            
-            let body: [String: Any] = [
-                "model": "gpt-4o-mini",
-                "messages": [
-                    ["role": "system", "content": "You are a helpful language learning coach. Always respond with valid JSON only. Generate tips in the user's native language as specified."],
-                    ["role": "user", "content": prompt]
-                ],
-                "max_tokens": 800,
-                "temperature": 0.7
-            ]
-            
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            
-            let (data, response) = try await URLSession.shared.data(for: request)
-            
-            guard let httpResponse = response as? HTTPURLResponse,
-                  httpResponse.statusCode == 200 else {
-                print("⚠️ OpenAI request failed")
-                return generateRuleBasedTips()
-            }
-            
-            // Parse response
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let choices = json["choices"] as? [[String: Any]],
-               let firstChoice = choices.first,
-               let message = firstChoice["message"] as? [String: Any],
-               let content = message["content"] as? String {
-                
-                // Extract JSON from response (may have markdown)
-                let jsonString = content
-                    .replacingOccurrences(of: "```json", with: "")
-                    .replacingOccurrences(of: "```", with: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                
-                if let jsonData = jsonString.data(using: .utf8),
-                   let tips = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] {
-                    
-                    return tips.compactMap { tipDict -> StudyTip? in
-                        guard let title = tipDict["title"] as? String,
-                              let content = tipDict["content"] as? String else {
-                            return nil
-                        }
-                        
-                        let action = tipDict["action"] as? String
-                        let icon = tipDict["icon"] as? String ?? "sparkles"
-                        let colorStr = tipDict["color"] as? String ?? "yellow"
-                        
-                        let color: Color = {
-                            switch colorStr.lowercased() {
-                            case "blue": return .blue
-                            case "green": return .green
-                            case "orange": return .orange
-                            case "purple": return .purple
-                            case "red": return .red
-                            case "pink": return .pink
-                            default: return .yellow
-                            }
-                        }()
-                        
-                        return StudyTip(
-                            category: .personalized,
-                            title: title,
-                            content: content,
-                            actionSuggestion: action,
-                            icon: icon,
-                            color: color,
-                            isPersonalized: true
-                        )
+            let tips = try await AssistService.shared.studyTips(context: context, languageName: baseLanguageName)
+            let mapped = tips.map { tip -> StudyTip in
+                let color: Color = {
+                    switch tip.color.lowercased() {
+                    case "blue": return .blue
+                    case "green": return .green
+                    case "orange": return .orange
+                    case "purple": return .purple
+                    case "red": return .red
+                    case "pink": return .pink
+                    default: return .yellow
                     }
-                }
+                }()
+                
+                return StudyTip(
+                    category: .personalized,
+                    title: tip.title,
+                    content: tip.content,
+                    actionSuggestion: tip.action,
+                    icon: tip.icon,
+                    color: color,
+                    isPersonalized: true
+                )
             }
-            
-            return generateRuleBasedTips()
-            
+            return mapped.isEmpty ? generateRuleBasedTips() : mapped
         } catch {
             print("⚠️ AI tip generation failed: \(error)")
             return generateRuleBasedTips()

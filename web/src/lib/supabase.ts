@@ -88,6 +88,9 @@ export interface Profile {
   base_language_name: string | null;
   subscription_tier: Tier | null;
   subscription_expires_at: string | null;
+  /** Verified App Store purchase (written by the verify-purchase edge function). */
+  store_tier?: Tier | null;
+  store_expires_at?: string | null;
   tutor_personality_id: string | null;
   learning_pace: "explorer" | "committed" | "focused" | null;
 }
@@ -98,11 +101,10 @@ export async function loadProfile(u: User): Promise<Profile | null> {
   // a name set on iOS with an email-derived fallback.
   const name = explicitName(u);
   await supabase.from("profiles").upsert({ id: u.id, email: u.email, ...(name ? { display_name: name } : {}), updated_at: new Date().toISOString() });
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("display_name, has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name, subscription_tier, subscription_expires_at, tutor_personality_id, learning_pace")
-    .eq("id", u.id)
-    .maybeSingle();
+  const cols = "display_name, has_completed_placement, placement_level, target_language, target_language_name, base_language, base_language_name, subscription_tier, subscription_expires_at, tutor_personality_id, learning_pace";
+  let { data, error } = await supabase.from("profiles").select(`${cols}, store_tier, store_expires_at`).eq("id", u.id).maybeSingle();
+  // Before the store_* columns exist (phase-1 migration), read without them.
+  if (error) ({ data, error } = await supabase.from("profiles").select(cols).eq("id", u.id).maybeSingle());
   if (error) throw error;
   return data as Profile | null;
 }
@@ -114,10 +116,15 @@ export async function saveProfile(userId: string, patch: Partial<Profile>) {
   if (error) throw error;
 }
 
+const RANK: Record<Tier, number> = { free: 0, pro: 1, premium: 2 };
+const active = (tier: Tier | null | undefined, expires: string | null | undefined): Tier =>
+  !tier || tier === "free" || (expires && new Date(expires) < new Date()) ? "free" : tier;
+
+/** Higher of the server grant (comps, promo codes) and the verified App Store purchase. */
 export function effectiveTier(p: Profile | null): Tier {
-  const tier = p?.subscription_tier ?? "free";
-  if (tier !== "free" && p?.subscription_expires_at && new Date(p.subscription_expires_at) < new Date()) return "free";
-  return tier;
+  const grant = active(p?.subscription_tier, p?.subscription_expires_at);
+  const store = active(p?.store_tier, p?.store_expires_at);
+  return RANK[store] > RANK[grant] ? store : grant;
 }
 
 // ---------- Decks & cards (DeckRepository) ----------
@@ -187,6 +194,9 @@ export async function loadProgress(userId: string): Promise<CloudProgress> {
       bestScore: Number(r.best_score ?? 0),
       lessonCompleted: !!r.lesson_completed,
       cafeCompleted: !!r.cafe_completed,
+      cardIndex: Number(r.card_index ?? 0),
+      strugglingWords: Array.isArray(r.struggling_words) ? (r.struggling_words as unknown[]).map(String) : [],
+      updatedAt: r.updated_at ?? undefined,
     };
   }
   return {

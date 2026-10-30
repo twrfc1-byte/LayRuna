@@ -1,25 +1,26 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronUp, Clock, Coffee, Languages, Lightbulb, ListChecks, Lock, Mic, Send, Sparkles, Volume2, X } from "lucide-react";
+import { CheckCircle2, Clock, Coffee, Languages, Lightbulb, ListChecks, Lock, MessageSquareText, Sparkles, X } from "lucide-react";
 import { tutorById } from "../data/content";
 import { LAYERS } from "../data/curriculum";
 import { langName } from "../data/languages";
-import { canListen, useListener } from "../lib/speech";
-import { useTutorVoice, stopTutor } from "../lib/tutorVoice";
-import { onSpeaking } from "../lib/voice";
 import type { TutorMood } from "../components/TutorAvatar";
-
-const TutorAvatar = lazy(() => import("../components/LiveTutor"));
-import { buildSystemPrompt, openingLine, tutorReply, wordsUsed, type ChatMsg, type Correction } from "../lib/tutor";
+import { wordsUsed } from "../lib/tutor";
 import { firstForm, useLayerCards, type Card } from "../lib/cards";
-import { brain, shared } from "../lib/brain";
+import { brain, shared, type Correction, type KeyPhrase } from "../lib/brain";
 import { cafeUnlocked, TIER_LIMITS } from "../lib/rules";
 import { derive } from "../lib/derived";
-import { useLang, useT } from "../lib/i18n";
+import { Cancelled, errorKey, useConversation, type Caption, type Outcome } from "../lib/conversation";
+import { weakWords, type PronunciationScore } from "../lib/azureSpeech";
+import { supabase, previewMode } from "../lib/supabase";
+import { translateIn, useLang, useT } from "../lib/i18n";
+import { normalize } from "../lib/rules";
+import { loadSession, rememberCafeStages, useSessionSaver, type CafeMessage, type CafeSessionState } from "../lib/sessions";
 import { useStore } from "../lib/store";
+import { CallComposer, CallStatus, PronunciationWords } from "../components/Call";
 import Rich from "../components/Rich";
 
-const uid = () => Math.random().toString(36).slice(2);
+const TutorAvatar = lazy(() => import("../components/LiveTutor"));
 
 export default function Cafe() {
   const t = useT();
@@ -51,295 +52,455 @@ export default function Cafe() {
   return cards ? <CafeSession key={code} code={code} vocab={cards} picker={picker} /> : <div className="card"><div className="spinner" /></div>;
 }
 
+interface SupportCards { corrections: Correction[]; coachTip: string | null; suggestions: string[] }
+
+/**
+ * The Café: a role-play call with live captions (CONTRACT.md "Phase 3"). The tutor is large on
+ * screen; captions show both sides (tap hers to translate); the scene's stages and key phrases sit
+ * above them; corrections, tips and suggestions are small dismissible cards. Complete = the scene
+ * is over AND every key phrase has been said.
+ */
 function CafeSession({ code, vocab, picker }: { code: string; vocab: Card[]; picker: ReactNode }) {
   const t = useT();
   const ui = useLang();
   const nav = useNavigate();
   const { state, finishCafe } = useStore();
   const tutor = tutorById(state.tutorId);
-  const tutorName = tutor.name;
   const target = state.targetLang;
   const base = state.baseLang;
-  const system = useMemo(() => buildSystemPrompt({ tutorName, persona: t(tutor.nameKey), target, base, layerCode: code, vocab, memory: state.tutorMemory }), [tutorName, target.tts, base.tts, code, vocab]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [msgs, setMsgs] = useState<ChatMsg[]>(() => {
-    const o = openingLine(tutorName, vocab[0], target.code, base.code);
-    return [{ id: uid(), fromUser: false, text: o.text, translation: o.translation }];
-  });
-  const [used, setUsed] = useState<Set<string>>(new Set());
-  const [corrections, setCorrections] = useState<Record<string, Correction[]>>({});
-  const [suggestions, setSuggestions] = useState<string[]>(() => vocab.slice(0, 3).map((c) => firstForm(c.back)));
-  const [input, setInput] = useState("");
-  const [thinking, setThinking] = useState(false);
-  const [showTr, setShowTr] = useState<Record<string, boolean>>({});
-  const [wordsOpen, setWordsOpen] = useState(false);
-  const [ended, setEnded] = useState<null | { completed: boolean }>(null);
-  const [seconds, setSeconds] = useState(0);
-  const say = useTutorVoice();
-  const [speaking, setSpeaking] = useState(false);
-  const [mood, setMood] = useState<TutorMood>("happy");
-  useEffect(() => onSpeaking(setSpeaking), []);
-  const endRef = useRef<HTMLDivElement>(null);
-  const needed = Math.ceil(vocab.length * 0.9);
-
-  // Guided role-play from the shared tutor brain (falls back to the scripted tutor if unavailable).
   const brainBase = useMemo(() => shared(state, code, vocab), [code, vocab.length, state.tutorId, state.baseLang.tts, state.targetLang.tts]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [roleplay, setRoleplay] = useState<"pending" | "on" | "off">("pending");
-  const [stageIndex, setStageIndex] = useState(0);
-  const [stages, setStages] = useState<{ id: string; title: string }[]>([]);
-  const [stagesDone, setStagesDone] = useState(0);
-  const [coachTips, setCoachTips] = useState<Record<string, string>>({});
-  const events = useRef({ spoken: 0, typed: 0, mistakes: [] as { expected: string; said: string }[] });
-  const completed = roleplay === "on" ? stagesDone >= stages.length && stages.length > 0 && used.size >= needed : used.size >= needed;
-  const limit = TIER_LIMITS[state.tier].cafeMinutes;
 
-  useEffect(() => {
-    let live = true;
-    setThinking(true);
-    Promise.all([brain.scenario(code, brainBase.uiLang), brain.cafeTurn(brainBase, 0, [], [])])
-      .then(([sc, open]) => {
-        if (!live) return;
-        setStages(sc.stages);
-        setRoleplay("on");
-        setMsgs([{ id: uid(), fromUser: false, text: open.reply, translation: open.translation }]);
-        setSuggestions(open.suggestions ?? []);
-        say(open.reply, target.tts);
-      })
-      .catch(() => { if (live) { setRoleplay("off"); say(msgs[0].text, target.tts); } })
-      .finally(() => live && setThinking(false));
-    return () => { live = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [msgs, thinking]);
+  const voice = useCallback(async () => ({
+    lang: state.targetLang.tts, personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate,
+    accessToken: previewMode ? undefined : (await supabase.auth.getSession()).data.session?.access_token,
+  }), [state.tutorId, state.speechRate, state.targetLang.tts]);
+  const [engine, snap] = useConversation({ locale: target.tts, voice, scoreFreeTurns: true });
+
+  const [started, setStarted] = useState(false);
+  const [stages, setStages] = useState<{ id: string; title: string }[]>([]);
+  const [stageIndex, setStageIndex] = useState(0);
+  const [stagesDone, setStagesDone] = useState(0);
+  const [sceneOver, setSceneOver] = useState(false);
+  const [keyPhrases, setKeyPhrases] = useState<KeyPhrase[]>([]);
+  const [used, setUsed] = useState<Set<string>>(new Set());
+  const [support, setSupport] = useState<SupportCards>({ corrections: [], coachTip: null, suggestions: [] });
+  const [dismissed, setDismissed] = useState<{ corrections?: boolean; coach?: boolean; suggestions?: boolean }>({});
+  const [silentHelp, setSilentHelp] = useState(false);
+  const [showTr, setShowTr] = useState<Record<string, boolean>>({});
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [ended, setEnded] = useState<null | { completed: boolean }>(null);
+  const [fatal, setFatal] = useState<string | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const allCorrections = useRef<Correction[]>([]);
+  const events = useRef({ spoken: 0, typed: 0, mistakes: [] as { expected: string; said: string }[] });
+  const translations = useRef<Record<string, string>>({}); // caption id → translation
+  const limit = TIER_LIMITS[state.tier].cafeMinutes;
+  const secondsRef = useRef(0);
+  secondsRef.current = seconds;
+  // Resume where you left off (CONTRACT.md): the scene so far, as the `cafe` session holds it.
+  const scene = useRef({
+    stage: 0, keySaid: [] as string[], usedWords: [] as string[], messages: [] as CafeMessage[], learnerTurns: 0,
+    pronunciation: {} as Record<string, number>, ended: false,
+  });
+
+  /** The `cafe` session state (v 1), or null before the learner's first turn (nothing is kept). */
+  const snapshot = (): CafeSessionState | null => {
+    const g = scene.current;
+    if (g.ended || g.learnerTurns === 0) return null;
+    const pronunciation = { ...g.pronunciation };
+    for (const c of engine.getSnapshot().captions) {
+      if (c.speaker === "learner" && c.pronunciation) pronunciation[normalize(c.text)] = Math.round(c.pronunciation.overall || c.pronunciation.accuracy);
+    }
+    return {
+      v: 1, stageIndex: g.stage, keySaid: [...g.keySaid], usedWords: [...g.usedWords], messages: g.messages.slice(-16),
+      corrections: allCorrections.current.slice(-30), pronunciation: Object.fromEntries(Object.entries(pronunciation).slice(-16)),
+      elapsedSec: secondsRef.current, learnerTurns: g.learnerTurns,
+    };
+  };
+  const saver = useSessionSaver(state.userId, "cafe", code, target.tts, snapshot);
+  const save = () => { const s = snapshot(); if (s) saver.save(s); };
+
+  const allKeySaid = keyPhrases.length > 0 && keyPhrases.every((k) => k.said);
+  const completed = sceneOver && (keyPhrases.length === 0 || allKeySaid);
+  const endRef = useRef<(complete?: boolean) => void>(() => {});
+
   useEffect(() => {
     if (ended) return;
     const id = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [ended]);
 
-  const send = async (text: string, spoken = false) => {
-    const msg = text.trim();
-    if (!msg || thinking || ended) return;
-    events.current[spoken ? "spoken" : "typed"]++;
-    setInput("");
-    const hits = wordsUsed(msg, vocab, target.code);
-    const nextUsed = new Set(used);
-    hits.forEach((c) => nextUsed.add(c.id));
-    setUsed(nextUsed);
-    const history = [...msgs, { id: uid(), fromUser: true, text: msg }];
-    setMsgs(history);
-    setThinking(true);
-    setMood("thinking");
-    if (roleplay === "on") {
-      try {
-        const turn = await brain.cafeTurn(
-          brainBase, stageIndex,
-          history.map((m) => ({ role: m.fromUser ? "user" as const : "assistant" as const, content: m.text })),
-          vocab.filter((c) => nextUsed.has(c.id)).map((c) => firstForm(c.back)),
-        );
-        const id = uid();
-        if (turn.corrections?.length) {
-          setCorrections((c) => ({ ...c, [id]: turn.corrections }));
-          events.current.mistakes.push(...turn.corrections.map((c) => ({ expected: c.right, said: c.wrong })));
-        }
-        if (turn.coachTip) setCoachTips((c) => ({ ...c, [id]: turn.coachTip! }));
-        if (turn.stageComplete) setStagesDone((n) => Math.max(n, stageIndex + 1));
-        if (turn.nextStageIndex !== stageIndex && turn.nextStageIndex < Math.max(stages.length, 1)) setStageIndex(turn.nextStageIndex);
-        setSuggestions(turn.suggestions ?? []);
-        setMsgs((m) => [...m, { id, fromUser: false, text: turn.reply, translation: turn.translation }]);
-        setThinking(false);
-        setMood(turn.corrections?.length || turn.coachTip ? "encouraging" : turn.stageComplete || hits.length ? "happy" : "neutral");
-        say(turn.reply, target.tts);
-        return;
-      } catch {
-        setRoleplay("off"); // brain unreachable mid-session: continue with the scripted tutor
+  // ---- The scene, as one script: opening (or resume), then learner turn ↔ cafe_turn until complete. ----
+  useEffect(() => {
+    let alive = true;
+    const live = () => { if (!alive) throw new Cancelled(); };
+    const g = scene.current;
+    const messages: { role: "user" | "assistant"; content: string }[] = [];
+    let stage = 0;
+    let keySaid: string[] = [];
+    const usedIds = new Set<string>();
+
+    const apply = (turn: Awaited<ReturnType<typeof brain.cafeTurn>>) => {
+      if (turn.keyPhrases) { setKeyPhrases(turn.keyPhrases); saver.setExtras({ keyPhrases: turn.keyPhrases }); }
+      if (turn.keySaid) keySaid = turn.keySaid;
+      setSupport({ corrections: turn.corrections ?? [], coachTip: turn.coachTip || turn.localTip || null, suggestions: turn.suggestions ?? [] });
+      setDismissed({});
+      setSilentHelp(false);
+      if (turn.corrections?.length) {
+        allCorrections.current.push(...turn.corrections);
+        events.current.mistakes.push(...turn.corrections.map((c) => ({ expected: c.right, said: c.wrong })));
       }
-    }
-    const reply = await tutorReply({
-      system, history, message: msg, used: hits, remaining: vocab.filter((c) => !nextUsed.has(c.id)),
-      target: target.code, base: base.code, targetName: langName(target.code, ui), baseName: langName(base.code, ui), justCompleted: !completed && nextUsed.size >= needed, code,
+      if (turn.stageComplete) setStagesDone((n) => Math.max(n, stage + 1));
+      if (turn.sceneOver) setSceneOver(true);
+      if (typeof turn.nextStageIndex === "number" && turn.nextStageIndex !== stage) { stage = turn.nextStageIndex; setStageIndex(stage); }
+      messages.push({ role: "assistant", content: turn.reply });
+      g.messages.push({ role: "assistant", content: turn.reply, ...(turn.translation ? { translation: turn.translation } : {}) });
+      g.stage = stage;
+      g.keySaid = [...keySaid];
+      return turn;
+    };
+
+    /** cafe_turn on the conversation so far, then she says her reply. True when the scene is complete. */
+    const respond = async (): Promise<boolean> => {
+      const usedWords = vocab.filter((c) => usedIds.has(c.id)).map((c) => firstForm(c.back));
+      const turn = await engine.retrying(() => brain.cafeTurn(brainBase, stage, messages, usedWords, keySaid));
+      live();
+      apply(turn);
+      save(); // after each turn
+      await engine.say(turn.reply, { translation: turn.translation });
+      live();
+      return turn.sceneOver && (!turn.keyPhrases?.length || turn.keyPhrases.every((k) => k.said));
+    };
+
+    (async () => {
+      const saved = await loadSession(state.userId, "cafe", code, target.tts);
+      live();
+      if (saved && saved.state.messages.length) {
+        // Resume: captions, stage strip and key-phrase chips as they were; the clock carries on.
+        const sv = saved.state;
+        const sc = await engine.retrying(() => brain.scenario(code, brainBase.uiLang));
+        live();
+        setStages(sc.stages);
+        rememberCafeStages(code, sc.stages.length);
+        saver.setExtras({ stagesTotal: sc.stages.length });
+        stage = sv.stageIndex;
+        keySaid = [...sv.keySaid];
+        const words = new Set(sv.usedWords.map((w) => normalize(w)));
+        vocab.forEach((c) => { if (words.has(normalize(firstForm(c.back)))) usedIds.add(c.id); });
+        setUsed(new Set(usedIds));
+        setStageIndex(stage);
+        setStagesDone(stage);
+        const keys = saved.extras?.keyPhrases?.map((k) => ({ ...k, said: k.said || sv.keySaid.includes(k.cardId) }));
+        if (keys?.length) { setKeyPhrases(keys); saver.setExtras({ keyPhrases: keys }); }
+        allCorrections.current = [...sv.corrections];
+        events.current.mistakes = sv.corrections.map((c) => ({ expected: c.right, said: c.wrong }));
+        Object.assign(g, { stage, keySaid: [...keySaid], usedWords: [...sv.usedWords], messages: [...sv.messages], learnerTurns: sv.learnerTurns, pronunciation: { ...sv.pronunciation } });
+        setSeconds(sv.elapsedSec);
+        for (const m of sv.messages) {
+          messages.push({ role: m.role, content: m.content });
+          engine.addCaption({ speaker: m.role === "assistant" ? "tutor" : "learner", text: m.content, translation: m.translation });
+        }
+        setStarted(true);
+        const last = sv.messages[sv.messages.length - 1];
+        if (last.role === "assistant") {
+          // Her line was last: she says it again (after "so, where were we…" if it's been a while).
+          if (Date.now() - Date.parse(saved.updatedAt) > 10 * 60_000) {
+            await engine.say(await translateIn(target.code, "resume.where_were_we"));
+            live();
+          }
+          await engine.say(last.content, { translation: last.translation, caption: false });
+          live();
+        } else if (await respond()) { endRef.current(true); return; }
+      } else {
+        const [sc, open] = await Promise.all([
+          engine.retrying(() => brain.scenario(code, brainBase.uiLang)),
+          engine.retrying(() => brain.cafeTurn(brainBase, 0, [], [], [])),
+        ]);
+        live();
+        setStages(sc.stages);
+        rememberCafeStages(code, sc.stages.length);
+        saver.setExtras({ stagesTotal: sc.stages.length });
+        setStarted(true);
+        apply(open);
+        await engine.say(open.reply, { translation: open.translation });
+        live();
+      }
+
+      for (;;) {
+        let out: Outcome = await engine.listen();
+        live();
+        if (out.kind === "silent") {
+          // Silence after her line: show the suggestions, listen once more, then wait for a tap.
+          // Never auto-send.
+          setSilentHelp(true);
+          setDismissed((d) => ({ ...d, suggestions: false }));
+          out = await engine.listen();
+          live();
+          while (out.kind === "silent") { out = await engine.listen({ openMic: false }); live(); }
+        }
+        const a = out.answer;
+        events.current[a.spoken ? "spoken" : "typed"]++;
+        wordsUsed(a.text + " " + a.display, vocab, target.code).forEach((c) => usedIds.add(c.id));
+        setUsed(new Set(usedIds));
+        messages.push({ role: "user", content: a.display });
+        g.messages.push({ role: "user", content: a.display });
+        g.usedWords = vocab.filter((c) => usedIds.has(c.id)).map((c) => firstForm(c.back));
+        g.learnerTurns++;
+        save(); // from the first learner turn on, the scene is kept
+        if (await respond()) { endRef.current(true); return; }
+      }
+    })().catch((e) => {
+      if (!alive || e instanceof Cancelled) return;
+      console.warn("[cafe]", e);
+      setFatal(errorKey(e));
     });
-    const replyId = uid();
-    if (reply.corrections?.length) setCorrections((c) => ({ ...c, [replyId]: reply.corrections! }));
-    setSuggestions(reply.suggestions ?? []);
-    setMsgs((m) => [...m, { id: replyId, fromUser: false, text: reply.text, translation: reply.translation }]);
-    setThinking(false);
-    setMood(reply.corrections?.length ? "encouraging" : hits.length ? "happy" : "neutral");
-    say(reply.text, target.tts);
-  };
+    return () => { alive = false; };
+  }, [engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mic = useListener(target.tts, (h) => send(h.text, true));
-  const startMic = () => { stopTutor(); setMood("listening"); mic.start(); };
+  // Remember translations by caption so tapping a tutor caption can show it.
+  snap.captions.forEach((c) => { if (c.translation) translations.current[c.id] = c.translation; });
 
-  const end = () => {
+  const end = (complete?: boolean) => {
     if (ended) { nav(-1); return; }
+    const learnerLines = engine.getSnapshot().captions.filter((c) => c.speaker === "learner").map((c) => c.text);
+    const isComplete = complete ?? completed;
+    // Closing mid-scene: keep the session (saved on unmount) and leave — no completion saves.
+    // Nothing said yet: nothing is kept either.
+    if (!isComplete || !learnerLines.length) { engine.close(); nav(-1); return; }
+    engine.close();
+    // Complete: the session is deleted, then the same saves as before.
+    scene.current.ended = true;
+    saver.remove();
     const usedCards = vocab.filter((c) => used.has(c.id));
     const words = usedCards.map((c) => firstForm(c.back));
-    const lastUser = [...msgs].reverse().find((m) => m.fromUser)?.text;
+    const lastUser = learnerLines[learnerLines.length - 1];
+    // Same saves as before: learner profile, then vocabulary + tutor memory + Café completion.
     brain.profileUpdate("cafe", code, base.code, target.code, {
       durationSec: seconds, stagesCompleted: stagesDone, stagesTotal: stages.length,
       mistakes: events.current.mistakes.slice(-20), inputs: { spoken: events.current.spoken, typed: events.current.typed },
-      learnerLines: msgs.filter((m) => m.fromUser).slice(-12).map((m) => m.text),
+      learnerLines: learnerLines.slice(-12),
     });
-    finishCafe(code, completed, words, vocab.length ? used.size / vocab.length : 0, {
+    finishCafe(code, isComplete, words, vocab.length ? used.size / vocab.length : 0, {
       used: usedCards.map((c) => ({ target: firstForm(c.back), base: c.front })),
       total: vocab.length,
       highlight: lastUser ? `${new Date().toISOString().slice(0, 10)} ${code.toUpperCase()}: "${lastUser.slice(0, 80)}"` : undefined,
     });
-    setEnded({ completed });
+    setEnded({ completed: isComplete });
   };
+  endRef.current = end;
 
-  const submit = (e: FormEvent) => { e.preventDefault(); send(input); };
   const mm = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const k = snap.phase.kind;
+  const mood: TutorMood = completed ? "happy" : support.corrections.length || support.coachTip ? "encouraging" : k === "listening" || k === "learnerSpeaking" ? "listening" : k === "thinking" ? "thinking" : "neutral";
+  const recent = snap.captions.slice(-3);
+  const keyIds = new Set(keyPhrases.map((p) => p.cardId));
+  const bonus = vocab.filter((c) => used.has(c.id) && !keyIds.has(c.id));
+  const sayIt = (s: string) => { if (snap.turnOpen) engine.submitTyped(s); };
+  // Suggestions are a small dismissible card; after a silent turn they come back as a nudge.
+  const showSuggestions = support.suggestions.length > 0 && !dismissed.suggestions;
+
+  const captionView = (c: Caption) => (
+    <div key={c.id} className={`cap ${c.speaker}`}>
+      {c.speaker === "tutor" ? (
+        <button className="cap-text target-text" lang={target.code} onClick={() => setShowTr((s) => ({ ...s, [c.id]: !s[c.id] }))} aria-expanded={!!showTr[c.id]} title={t("conversation.tap_translate")}>
+          {c.text}
+          {showTr[c.id] && translations.current[c.id] && <span className="tr" lang={base.code}>{translations.current[c.id]}</span>}
+        </button>
+      ) : (
+        <div className="cap-text">
+          {c.pronunciation ? <PronunciationWords score={c.pronunciation} lang={target.code} /> : <span className="target-text" lang={target.code}>{c.text}</span>}
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <div className="stack" style={{ gap: 14, maxWidth: 680 }}>
+    <div className="stack call cafe-call" style={{ gap: 12, maxWidth: 680 }}>
       <div className="cafe-head">
-        <button className="round-x red" onClick={end} aria-label={t("cafe.end_session")}><X size={24} strokeWidth={2.5} /></button>
+        <button className="round-x red" onClick={() => end()} aria-label={t("cafe.end_session")}><X size={24} strokeWidth={2.5} /></button>
         <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 22 }}>{tutorName}</div><div className="subhead">{t(tutor.nameKey)}</div>
-          <div className="subhead" style={{ color: thinking ? "var(--olive)" : mic.listening ? "var(--blue)" : undefined }}>
-            {thinking ? "…" : mic.listening ? t("cafe.listening") : speaking ? t("cafe.speaking") : t("cafe.ready")}
-          </div>
+          <div style={{ fontSize: 20, fontWeight: 600 }}>{tutor.name}</div>
           <div className="subhead">{t("study.layer", { layer: code.toUpperCase() })} · {mm}{Number.isFinite(limit) ? ` / ${limit} ${t("time.minutes")}` : ""}</div>
         </div>
-        <div className="row" style={{ gap: 6 }}>
-          <ListChecks size={20} /><span className="mono" style={{ fontSize: 17 }}>{used.size}/{needed}</span>
-        </div>
+        <button className="round-x white" onClick={() => setTranscriptOpen(true)} aria-label={t("conversation.transcript")} disabled={!snap.captions.length}><MessageSquareText size={22} /></button>
       </div>
-      {roleplay === "on" && stages.length > 0 && (
-        <div className="card tight stack" style={{ gap: 8 }} aria-label={t("web.cafe.scene_of", { current: Math.min(stageIndex + 1, stages.length), total: stages.length })}>
+      {picker && !started && <div style={{ textAlign: "center" }}>{picker}</div>}
+
+      <div className={`call-presence large ${completed ? "complete" : ""}`} aria-hidden>
+        <Suspense fallback={<div className="cafe-scene"><span className="avatar">{tutor.emoji}</span></div>}>
+          <TutorAvatar personalityId={tutor.id} mood={mood} height={280} background="cafe" />
+        </Suspense>
+      </div>
+      <CallStatus snap={snap} />
+
+      {stages.length > 0 && (
+        <div className="card tight stack" style={{ gap: 8 }}>
           <div className="row between">
             <span className="eyebrow">{t("web.cafe.scene_of", { current: Math.min(stageIndex + 1, stages.length), total: stages.length })}</span>
-            {stagesDone >= stages.length && <span className="pill green">{t("cafe.complete")}</span>}
+            {keyPhrases.length > 0 && <span className="caption">{t("conversation.key_progress", { said: keyPhrases.filter((p) => p.said).length, total: keyPhrases.length })}</span>}
           </div>
           <div className="headline">{stages[Math.min(stageIndex, stages.length - 1)]?.title}</div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6 }} aria-hidden>
             {stages.map((st, i) => (
               <span key={st.id} title={st.title} style={{ flex: 1, height: 6, borderRadius: 99, background: i < stagesDone ? "var(--success)" : i === stageIndex ? "var(--blue)" : "rgba(4,77,104,0.15)" }} />
             ))}
           </div>
-        </div>
-      )}
-      {picker && <div style={{ textAlign: "center" }}>{picker}</div>}
-
-      <div style={{ borderRadius: 24, overflow: "hidden", border: `3px solid ${completed ? "var(--success)" : "rgba(255,255,255,0.7)"}`, boxShadow: "var(--shadow)" }} aria-hidden>
-        <Suspense fallback={<div className="cafe-scene"><span className="avatar">{tutor.emoji}</span></div>}>
-          <TutorAvatar personalityId={tutor.id} mood={mood} height={220} background="cafe" />
-        </Suspense>
-      </div>
-
-      <div className="chat">
-        {msgs.map((m) => (
-          <div key={m.id} className={`bubble ${m.fromUser ? "me" : "tutor"} target-text`} lang={target.code}>
-            {m.text}
-            {!m.fromUser && (
-              <>
-                {showTr[m.id] && m.translation && <div className="tr" lang={base.code}>{m.translation}</div>}
-                {coachTips[m.id] && (
-                  <div className="success-banner" style={{ marginTop: 8, fontSize: 14, padding: "8px 12px", background: "#e8f1fb", color: "var(--blue)" }} lang={base.code}>
-                    <strong>{t("web.cafe.quick_tip")}</strong> <Rich text={coachTips[m.id]} lang={state.targetLang.code} />
-                  </div>
-                )}
-                {corrections[m.id]?.map((c, i) => (
-                  <div key={i} className="notice" style={{ marginTop: 8, fontSize: 14, padding: "8px 12px" }}>
-                    <Lightbulb size={14} style={{ verticalAlign: "-2px" }} /> <s>{c.wrong}</s> → <strong>{c.right}</strong>{c.tip ? <div className="caption">{c.tip}</div> : null}
-                  </div>
-                ))}
-                <div className="bubble-tools">
-                  <button onClick={() => say(m.text, target.tts)} aria-label={t("study.listen")}><Volume2 size={16} /> {t("study.listen")}</button>
-                  {m.translation && <button onClick={() => setShowTr((s) => ({ ...s, [m.id]: !s[m.id] }))}><Languages size={16} /> {showTr[m.id] ? t("common.hide") : t("web.translate")}</button>}
-                </div>
-              </>
-            )}
-          </div>
-        ))}
-        {thinking && <div className="bubble tutor subhead">…</div>}
-        <div ref={endRef} />
-      </div>
-
-      <div className="card tight" style={{ padding: 0 }}>
-        <button className="row between" style={{ width: "100%", background: "none", border: 0, padding: "14px 18px" }} onClick={() => setWordsOpen((o) => !o)} aria-expanded={wordsOpen}>
-          <span className="row" style={{ gap: 10 }}><ListChecks size={22} /> <span>{t("cafe.words_label")}</span> <span className="mono">({used.size}/{vocab.length})</span></span>
-          {wordsOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-        </button>
-        {wordsOpen && (
-          <div style={{ padding: "0 18px 16px" }}>
-            <div className="bar green" style={{ marginBottom: 12 }}><span style={{ width: `${Math.min(used.size / needed, 1) * 100}%` }} /></div>
-            <div className="row wrap" style={{ gap: 6 }}>
-              {vocab.map((c) => <span key={c.id} lang={target.code} className={`chip ${used.has(c.id) ? "on" : ""}`} title={c.front}>{firstForm(c.back)}</span>)}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {ended ? (
-        <Recap
-          tutorName={tutorName} code={code} seconds={seconds} completed={ended.completed} needed={needed}
-          usedWords={vocab.filter((c) => used.has(c.id))} missedWords={vocab.filter((c) => !used.has(c.id))}
-          corrections={Object.values(corrections).flat()} targetCode={target.code} onAgain={() => nav(0)}
-        />
-      ) : (
-        <>
-          {suggestions.length > 0 && !thinking && (
-            <div className="row wrap" style={{ gap: 8 }} aria-label={t("web.cafe.try_saying")}>
-              <span className="caption row" style={{ gap: 4 }}><Sparkles size={14} /> {t("web.cafe.try_saying")}</span>
-              {suggestions.map((sg) => (
-                <button key={sg} className="chip" lang={target.code} onClick={() => setInput(sg)}>{sg}</button>
+          {keyPhrases.length > 0 && (
+            <div className="row wrap" style={{ gap: 6 }} aria-label={t("conversation.key_phrases")}>
+              {keyPhrases.map((p) => (
+                <span key={p.cardId} className={`chip ${p.said ? "on" : ""}`} lang={target.code} title={p.base}>{p.said && <CheckCircle2 size={14} />}{p.target}</span>
               ))}
             </div>
           )}
-          <form className="row" onSubmit={submit}>
-            <input className="text-input" placeholder={t("cafe.type_in", { language: langName(target.code, ui) })} value={input} onChange={(e) => setInput(e.target.value)} lang={target.code} />
-            <button className="btn btn-primary" type="submit" disabled={!input.trim() || thinking} aria-label={t("cafe.send_to_tutor")}><Send size={20} /></button>
-          </form>
-          {canListen && (
-            <button className="btn btn-primary btn-lg btn-block btn-pill" onClick={mic.listening ? mic.stop : startMic} style={mic.listening ? { background: "var(--error)" } : undefined}>
-              <Mic size={24} /> {mic.listening ? t("cafe.stop") : t("cafe.tap_to_speak")}
-            </button>
+          {sceneOver && !allKeySaid && !ended && <div className="caption">{t("conversation.finish_hint")}</div>}
+        </div>
+      )}
+
+      {fatal && (
+        <div className="card stack" role="alert">
+          <div className="notice">{t(fatal)}</div>
+          <button className="btn btn-ghost" onClick={() => nav(-1)}>{t("common.back")}</button>
+        </div>
+      )}
+
+      {!started && !fatal && <div className="card" style={{ textAlign: "center" }}><div className="spinner" /></div>}
+
+      {!ended && recent.length > 0 && <div className="captions" aria-live="polite">{recent.map(captionView)}</div>}
+
+      {!ended && (
+        <div className="support">
+          {support.corrections.length > 0 && !dismissed.corrections && (
+            <div className="support-card">
+              <button className="dismiss" onClick={() => setDismissed((d) => ({ ...d, corrections: true }))} aria-label={t("conversation.dismiss")}><X size={16} /></button>
+              {support.corrections.map((c, i) => (
+                <div key={i}><Lightbulb size={14} style={{ verticalAlign: "-2px" }} /> <s lang={target.code}>{c.wrong}</s> → <strong lang={target.code}>{c.right}</strong>{c.tip && <div className="caption">{c.tip}</div>}</div>
+              ))}
+            </div>
           )}
-          {mic.error && <div className="notice">{t(mic.error)}</div>}
-        </>
+          {support.coachTip && !dismissed.coach && (
+            <div className="support-card coach">
+              <button className="dismiss" onClick={() => setDismissed((d) => ({ ...d, coach: true }))} aria-label={t("conversation.dismiss")}><X size={16} /></button>
+              <strong>{t("web.cafe.quick_tip")}</strong> <Rich text={support.coachTip} lang={target.code} />
+            </div>
+          )}
+          {showSuggestions && started && (
+            <div className={`support-card suggest ${silentHelp ? "nudge" : ""}`}>
+              <button className="dismiss" onClick={() => setDismissed((d) => ({ ...d, suggestions: true }))} aria-label={t("conversation.dismiss")}><X size={16} /></button>
+              <div className="caption row" style={{ gap: 4, marginBottom: 6 }}><Sparkles size={14} /> {silentHelp ? t("conversation.need_a_hand") : t("web.cafe.try_saying")}</div>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {support.suggestions.slice(0, 3).map((sg) => (
+                  <button key={sg} className="chip" lang={target.code} onClick={() => sayIt(sg)} disabled={!snap.turnOpen}>{sg}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {ended ? (
+        <Recap
+          tutorName={tutor.name} code={code} seconds={seconds} completed={ended.completed}
+          stagesDone={stagesDone} stagesTotal={stages.length} keyPhrases={keyPhrases} bonus={bonus}
+          corrections={allCorrections.current} targetCode={target.code}
+          scores={snap.captions.filter((c) => c.speaker === "learner" && c.pronunciation).map((c) => c.pronunciation!)}
+          onAgain={() => nav(0)}
+        />
+      ) : started && !fatal && (
+        <CallComposer engine={engine} snap={snap} lang={target.code} placeholder={t("cafe.type_in", { language: langName(target.code, ui) })} />
+      )}
+
+      {transcriptOpen && (
+        <div className="overlay" onClick={() => setTranscriptOpen(false)}>
+          <div className="modal transcript" role="dialog" aria-label={t("conversation.transcript")} onClick={(e) => e.stopPropagation()}>
+            <div className="row between" style={{ marginBottom: 12 }}>
+              <h2 className="title">{t("conversation.transcript")}</h2>
+              <button className="close" onClick={() => setTranscriptOpen(false)} aria-label={t("common.close")}><X size={20} /></button>
+            </div>
+            <div className="chat">
+              {snap.captions.map((c) => (
+                <div key={c.id} className={`bubble ${c.speaker === "learner" ? "me" : "tutor"} target-text`} lang={target.code}>
+                  {c.text}
+                  {c.speaker === "tutor" && translations.current[c.id] && (
+                    <>
+                      {showTr[c.id] && <div className="tr" lang={base.code}>{translations.current[c.id]}</div>}
+                      <div className="bubble-tools">
+                        <button onClick={() => setShowTr((s) => ({ ...s, [c.id]: !s[c.id] }))}><Languages size={16} /> {showTr[c.id] ? t("common.hide") : t("web.translate")}</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-/** End-of-session recap (iOS has none): time, words used/missed, corrections. */
-function Recap(p: { tutorName: string; code: string; seconds: number; completed: boolean; needed: number; usedWords: Card[]; missedWords: Card[]; corrections: Correction[]; targetCode: string; onAgain: () => void }) {
+/** End-of-session recap: time, stages, key phrases said vs missed, bonus words, corrections, pronunciation. */
+function Recap(p: {
+  tutorName: string; code: string; seconds: number; completed: boolean; stagesDone: number; stagesTotal: number;
+  keyPhrases: KeyPhrase[]; bonus: Card[]; corrections: Correction[]; scores: PronunciationScore[]; targetCode: string; onAgain: () => void;
+}) {
   const t = useT();
   const mins = Math.max(1, Math.round(p.seconds / 60));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, []);
+  const said = p.keyPhrases.filter((k) => k.said);
+  const missed = p.keyPhrases.filter((k) => !k.said);
+  const avg = p.scores.length ? Math.round(p.scores.reduce((s, x) => s + (x.overall || x.accuracy), 0) / p.scores.length) : null;
+  const weak = [...new Map(p.scores.flatMap((s) => weakWords(s)).sort((a, b) => a.accuracy - b.accuracy).map((w) => [w.word.toLowerCase(), w])).values()].slice(0, 6);
   return (
-    <div ref={ref} className="card stack" style={{ padding: 24, gap: 16, scrollMarginTop: 16 }}>
+    <div ref={ref} className="card stack" style={{ padding: 22, gap: 16, scrollMarginTop: 16 }}>
       <div className="row" style={{ gap: 14 }}>
         <span className="icon-circle teal" style={{ width: 56, height: 56, margin: 0, ...(p.completed ? { background: "var(--success)", color: "white" } : {}) }}>{p.completed ? <CheckCircle2 size={28} /> : <Coffee size={28} />}</span>
         <div>
-          <h2 className="title">{p.completed ? t("cafe.vocabulary_complete") : t("web.cafe.recap_title")}</h2>
-          <div className="subhead row" style={{ gap: 6 }}><Clock size={14} /> {mins} {t("time.minutes")} · {p.tutorName} · {t("study.layer", { layer: p.code.toUpperCase() })}</div>
+          <h2 className="title">{p.completed ? t("conversation.cafe_complete") : t("web.cafe.recap_title")}</h2>
+          <div className="subhead row wrap" style={{ gap: 6 }}><Clock size={14} /> {mins} {t("time.minutes")} · {p.tutorName} · {t("study.layer", { layer: p.code.toUpperCase() })}</div>
         </div>
       </div>
-      <div>
-        <div className="row between"><span className="headline">{t("cafe.words_practiced")}</span><span className="mono">{p.usedWords.length}/{p.usedWords.length + p.missedWords.length}</span></div>
-        <div className="bar green" style={{ margin: "8px 0 10px" }}><span style={{ width: `${Math.min(p.usedWords.length / p.needed, 1) * 100}%` }} /></div>
-        <div className="row wrap" style={{ gap: 6 }}>
-          {p.usedWords.map((c) => <span key={c.id} className="chip on" lang={p.targetCode}>{firstForm(c.back)}</span>)}
+      {p.stagesTotal > 0 && (
+        <div>
+          <div className="row between"><span className="headline">{t("conversation.stages")}</span><span className="mono">{Math.min(p.stagesDone, p.stagesTotal)}/{p.stagesTotal}</span></div>
+          <div className="bar green" style={{ marginTop: 8 }}><span style={{ width: `${Math.min(p.stagesDone / p.stagesTotal, 1) * 100}%` }} /></div>
         </div>
-        {!p.completed && p.missedWords.length > 0 && (
-          <>
-            <div className="subhead" style={{ margin: "12px 0 6px" }}>{t("web.cafe.next_time")}</div>
-            <div className="row wrap" style={{ gap: 6 }}>{p.missedWords.slice(0, 8).map((c) => <span key={c.id} className="chip" lang={p.targetCode} title={c.front}>{firstForm(c.back)}</span>)}</div>
-          </>
-        )}
-      </div>
+      )}
+      {p.keyPhrases.length > 0 && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="row between"><span className="headline">{t("conversation.key_phrases")}</span><span className="mono">{said.length}/{p.keyPhrases.length}</span></div>
+          {said.length > 0 && <div className="row wrap" style={{ gap: 6 }} aria-label={t("conversation.said")}>{said.map((k) => <span key={k.cardId} className="chip on" lang={p.targetCode} title={k.base}><CheckCircle2 size={14} />{k.target}</span>)}</div>}
+          {missed.length > 0 && (
+            <>
+              <div className="caption">{t("conversation.missed")}</div>
+              <div className="row wrap" style={{ gap: 6 }}>{missed.map((k) => <span key={k.cardId} className="chip" lang={p.targetCode} title={k.base}>{k.target} · {k.base}</span>)}</div>
+            </>
+          )}
+        </div>
+      )}
+      {p.bonus.length > 0 && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="row between"><span className="headline"><ListChecks size={18} style={{ verticalAlign: "-3px" }} /> {t("conversation.bonus_words")}</span><span className="mono">{p.bonus.length}</span></div>
+          <div className="row wrap" style={{ gap: 6 }}>{p.bonus.map((c) => <span key={c.id} className="chip on" lang={p.targetCode} title={c.front}>{firstForm(c.back)}</span>)}</div>
+        </div>
+      )}
       {p.corrections.length > 0 && (
         <div>
           <div className="headline" style={{ marginBottom: 6 }}>{t("web.cafe.corrections")}</div>
           <div className="list-card">
-            {p.corrections.map((c, i) => <div key={i} className="list-row" style={{ display: "block" }}><s className="subhead">{c.wrong}</s> → <strong>{c.right}</strong>{c.tip && <div className="caption">{c.tip}</div>}</div>)}
+            {p.corrections.map((c, i) => <div key={i} className="list-row" style={{ display: "block" }}><s className="subhead" lang={p.targetCode}>{c.wrong}</s> → <strong lang={p.targetCode}>{c.right}</strong>{c.tip && <div className="caption">{c.tip}</div>}</div>)}
           </div>
         </div>
       )}
-      {!p.completed && <p className="subhead" style={{ margin: 0 }}>{t("web.cafe_need", { count: p.needed })}</p>}
+      {avg !== null && (
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="headline">{t("conversation.pron_highlights")}</div>
+          <div className="subhead">{t("conversation.avg_pronunciation", { score: avg })}</div>
+          {weak.length ? (
+            <div className="caption">{t("voice.weak_words", { words: weak.map((w) => w.word).join(", ") })}</div>
+          ) : <div className="caption">{t("conversation.no_weak_words")}</div>}
+        </div>
+      )}
       <div className="grid grid-2">
         <button className="btn btn-ghost" onClick={p.onAgain}>{t("study_hub.practice_all")}</button>
         <Link className="btn btn-primary" to="/decks">{t("complete.back_to_decks")}</Link>

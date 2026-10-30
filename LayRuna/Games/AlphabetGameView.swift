@@ -7,7 +7,6 @@
 //
 
 import SwiftUI
-import AVFoundation
 import Combine
 
 // MARK: - Alphabet by Language
@@ -144,78 +143,91 @@ final class AlphabetGameViewModel: ObservableObject {
         RunLoop.current.add(timer!, forMode: .common)
     }
     
+    /// Opens the mic for this letter (AudioEngine hands-free turn). The turn ends on silence, on
+    /// "I said it", or when time runs out — then it is recognised by SpeechService.
     func startRecording() {
-        do {
-            try WhisperSpeechService.shared.startRecording()
-            isRecording = true
-        } catch {
-            showMicPermissionAlert = true
-            feedbackMessage = "alphabet.mic_error".localized
+        let turn = currentLetterIndex
+        isRecording = true
+        Task {
+            let outcome: Result<Utterance, Error>
+            do { outcome = .success(try await LearnerTurn.shared.listen(waitForSpeech: 60)) } catch { outcome = .failure(error) }
+            guard turn == currentLetterIndex, gameState == .playing else { return }
+            isRecording = false
+            if case .failure(let error) = outcome {
+                if error is CancellationError { return }
+                if case AudioEngineError.microphoneDenied = error {
+                    timer?.invalidate()
+                    timer = nil
+                    showMicPermissionAlert = true
+                    feedbackMessage = "alphabet.mic_error".localized
+                    return
+                }
+            }
+            timer?.invalidate()
+            timer = nil
+            isProcessing = true
+            feedbackMessage = "alphabet.checking".localized
+            await evaluateAndAdvance(outcome)
         }
     }
     
-    /// User taps "Check" or time runs out – stop recording and evaluate.
+    /// User taps "I said it" or time runs out – end the turn and evaluate.
     func submitAnswer() {
         guard !isProcessing else { return }
-        timer?.invalidate()
-        timer = nil
-        if isRecording {
-            WhisperSpeechService.shared.stopRecording()
-            isRecording = false
-        }
-        isProcessing = true
-        feedbackMessage = "alphabet.checking".localized
-        
-        Task {
-            await evaluateAndAdvance()
+        if LearnerTurn.shared.isActive {
+            LearnerTurn.shared.end()   // the listening task evaluates what was said
+        } else if !isRecording {
+            // Mic wasn't open (e.g. permission was just granted in Settings): open it now.
+            if timer == nil { letterStartTime = Date(); startTimer() }
+            startRecording()
         }
     }
     
-    private func evaluateAndAdvance() async {
+    private func evaluateAndAdvance(_ outcome: Result<Utterance, Error>) async {
         defer { isProcessing = false }
         guard let letter = currentLetter else { return }
         
         let transcribed: String
         do {
-            transcribed = try await WhisperSpeechService.shared.transcribe(language: targetLanguageCode, expectedWord: letter)
-        } catch {
-            await MainActor.run {
-                feedbackMessage = "alphabet.hear_you".localized
-                currentLetterIndex += 1
-            }
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            await MainActor.run {
-                feedbackMessage = nil
-                if currentLetterIndex < lettersToPlay.count {
-                    startTurn()
-                } else {
-                    endGame()
-                }
-            }
-            return
-        }
-        
-        let correct = isMatch(transcribed: transcribed, expectedLetter: letter)
-        await MainActor.run {
-            if correct {
-                score += 1
-                feedbackMessage = "alphabet.correct".localized
-                HapticHelper.correctAnswer()
-            } else {
-                feedbackMessage = "alphabet.try_next".localized
-            }
+            // No reference: the expected letter never primes recognition.
+            transcribed = try await SpeechService.shared.recognize(try outcome.get(), locale: UserSession.shared.targetLanguage.code).text
+        } catch SpeechError.nothingHeard {
+            feedbackMessage = "alphabet.hear_you".localized
             currentLetterIndex += 1
-        }
-        
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        
-        await MainActor.run {
+            try? await Task.sleep(nanoseconds: 800_000_000)
             feedbackMessage = nil
             if currentLetterIndex < lettersToPlay.count {
                 startTurn()
             } else {
                 endGame()
             }
+            return
+        } catch {
+            // Speech service unreachable: say so and replay the same letter (no score either way).
+            feedbackMessage = LearnerTurn.message(for: error)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            feedbackMessage = nil
+            if gameState == .playing { startTurn() }
+            return
+        }
+        
+        let correct = isMatch(transcribed: transcribed, expectedLetter: letter)
+        if correct {
+            score += 1
+            feedbackMessage = "alphabet.correct".localized
+            HapticHelper.correctAnswer()
+        } else {
+            feedbackMessage = "alphabet.try_next".localized
+        }
+        currentLetterIndex += 1
+        
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        
+        feedbackMessage = nil
+        if currentLetterIndex < lettersToPlay.count {
+            startTurn()
+        } else {
+            endGame()
         }
     }
     
@@ -254,10 +266,8 @@ final class AlphabetGameViewModel: ObservableObject {
     func endGameEarly() {
         timer?.invalidate()
         timer = nil
-        if isRecording {
-            WhisperSpeechService.shared.stopRecording()
-            isRecording = false
-        }
+        LearnerTurn.shared.cancel()
+        isRecording = false
         endGame()
     }
     
@@ -271,9 +281,8 @@ final class AlphabetGameViewModel: ObservableObject {
     func cleanup() {
         timer?.invalidate()
         timer = nil
-        if isRecording {
-            WhisperSpeechService.shared.stopRecording()
-        }
+        LearnerTurn.shared.cancel()
+        isRecording = false
     }
 }
 

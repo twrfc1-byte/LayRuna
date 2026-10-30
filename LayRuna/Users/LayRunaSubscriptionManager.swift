@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import StoreKit
 import UIKit
+import Supabase
 
 /// Manages subscription tiers and feature access for LayRuna
 final class LayRunaSubscriptionManager: ObservableObject {
@@ -332,6 +333,32 @@ final class LayRunaSubscriptionManager: ObservableObject {
             let resolved = SubscriptionTier.highest(storeKitTier, self.effectiveServerTier())
             self.subscriptionTier = resolved
             if resolved != .free { self.showPaywall = false }
+        }
+        await syncPurchasesToServer()
+    }
+
+    /// Sends the signed StoreKit transactions to the `verify-purchase` edge function, which checks
+    /// Apple's signature and records the tier on the server. The server tier unlocks server-side
+    /// features (live tutor, Pro layers) and makes the purchase visible on the web app too.
+    private func syncPurchasesToServer() async {
+        var signed: [String] = []
+        for await result in Transaction.currentEntitlements {
+            guard case .verified = result else { continue }
+            signed.append(result.jwsRepresentation)
+        }
+        guard let access = try? await LayRunaSupabaseService.shared.client.auth.session.accessToken else { return }
+        var request = URLRequest(url: LayRunaConfig.supabaseURL.appendingPathComponent("functions/v1/verify-purchase"), timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+        request.setValue(LayRunaConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["transactions": signed])
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            print("🧾 verify-purchase \(status): \(String(data: data, encoding: .utf8)?.prefix(160) ?? "")")
+        } catch {
+            print("⚠️ verify-purchase failed: \(error.localizedDescription)")
         }
     }
 

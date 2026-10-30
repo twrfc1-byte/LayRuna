@@ -32,6 +32,12 @@ function makeT(lang: string, dict: Dict): T {
   };
 }
 
+/** One string in a given UI language (e.g. the tutor's in-character line in the target language). */
+export async function translateIn(lang: string, key: string, vars?: Record<string, string | number>): Promise<string> {
+  const l = (UI_LANGUAGES as readonly string[]).includes(lang) ? lang : "en";
+  return makeT(l, await loadDict(l))(key, vars);
+}
+
 const Ctx = createContext<{ lang: string; t: T }>({ lang: "en", t: makeT("en", cache.en) });
 
 export function I18nProvider({ lang: requested, children }: { lang: string; children: ReactNode }) {

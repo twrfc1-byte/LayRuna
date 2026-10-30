@@ -3,7 +3,8 @@ import { ALL_CODES, previousLayer } from "../data/curriculum";
 
 // ---------- Scoring (LayerStudyViewModel + TutorScore) ----------
 
-const normalize = (s: string) =>
+/** Lower-case, accents and punctuation stripped — for exact answer matching. */
+export const normalize = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[¿?¡!.,;:"“”'…()]/g, " ").replace(/\s+/g, " ").trim();
 
 const words = (s: string) => normalize(s).split(" ").filter(Boolean);
@@ -89,6 +90,12 @@ export interface LayerProgress {
   bestScore: number;
   lessonCompleted: boolean;
   cafeCompleted: boolean;
+  /** layer_progress.card_index: where a part-done deck resumes (== card count once finished). */
+  cardIndex?: number;
+  /** layer_progress.struggling_words, sent back unchanged by mid-deck position saves. */
+  strugglingWords?: string[];
+  /** layer_progress.updated_at. */
+  updatedAt?: string;
 }
 
 export const emptyProgress = (): LayerProgress => ({ progress: 0, cardsCorrect: 0, cardsReviewed: 0, bestScore: 0, lessonCompleted: false, cafeCompleted: false });

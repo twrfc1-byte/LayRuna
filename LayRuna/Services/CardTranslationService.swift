@@ -75,7 +75,7 @@ class CardTranslationService: ObservableObject {
         defer { isTranslating = false }
         
         do {
-            let translated = try await callOpenAITranslation(
+            let translated = try await callServerTranslation(
                 text: text,
                 from: promptSourceLanguage(),
                 to: UserSession.shared.baseLanguage.name
@@ -93,12 +93,41 @@ class CardTranslationService: ObservableObject {
         }
     }
     
-    /// Translate multiple prompts efficiently
+    /// Translate multiple prompts efficiently (one server call for everything not cached)
     func translatePrompts(_ texts: [String]) async -> [String: String] {
+        let baseCode = UserSession.shared.baseLanguage.shortCode
         var results: [String: String] = [:]
+        var missing: [String] = []
         
         for text in texts {
-            results[text] = await translatePrompt(text)
+            if let cached = cache["\(baseCode):\(text)"] {
+                results[text] = cached
+            } else if !needsTranslation() {
+                results[text] = text
+            } else if !missing.contains(text) {
+                missing.append(text)
+            }
+        }
+        guard !missing.isEmpty else { return results }
+        
+        isTranslating = true
+        defer { isTranslating = false }
+        
+        do {
+            let translated = try await AssistService.shared.translate(
+                missing,
+                from: promptSourceLanguage(),
+                to: UserSession.shared.baseLanguage.name
+            )
+            for (original, value) in zip(missing, translated) {
+                let final = value.isEmpty ? original : value
+                cache["\(baseCode):\(original)"] = final
+                results[original] = final
+            }
+            saveCache()
+        } catch {
+            print("🌐 Batch translation error: \(error)")
+            for text in missing { results[text] = text }  // Return originals on error
         }
         
         return results
@@ -113,43 +142,13 @@ class CardTranslationService: ObservableObject {
     
     // MARK: - Private
     
-    private func callOpenAITranslation(text: String, from: String, to: String) async throws -> String {
-        guard let apiKey = Optional(LayRunaConfig.openAIKey),
-              !apiKey.isEmpty else {
-            print("⚠️ No OpenAI API key for translation")
-            throw TranslationError.noAPIKey
+    /// Plain translation via the `ai-tutor` edge function (`translate` with `texts`).
+    private func callServerTranslation(text: String, from: String, to: String) async throws -> String {
+        guard let translated = try await AssistService.shared.translate([text], from: from, to: to).first,
+              !translated.isEmpty else {
+            throw TranslationError.decodingError
         }
-        
-        let url = URL(string: "https://api.openai.com/v1/chat/completions")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let messages: [[String: String]] = [
-            ["role": "system", "content": "You are a translator. Translate the following \(from) text to \(to). Return ONLY the \(to) translation, nothing else. Keep it natural and conversational."],
-            ["role": "user", "content": text]
-        ]
-        
-        let body: [String: Any] = [
-            "model": "gpt-4o-mini",
-            "messages": messages,
-            "max_tokens": 200,
-            "temperature": 0.3
-        ]
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await URLSession.shared.data(for: request)
-        
-        if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let choices = json["choices"] as? [[String: Any]],
-           let firstChoice = choices.first,
-           let message = firstChoice["message"] as? [String: Any],
-           let content = message["content"] as? String {
-            return content.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        
-        throw TranslationError.decodingError
+        return translated
     }
     
     private func loadCache() {

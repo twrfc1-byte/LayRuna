@@ -73,6 +73,13 @@ final class LocalizationService: ObservableObject {
         return result
     }
     
+    /// A string in a specific language (e.g. the TARGET language for a line the tutor says in
+    /// role), falling back to English. `language` may be a locale code like "es-ES".
+    func localized(_ key: String, language: String) -> String {
+        let lang = String(language.prefix(2)).lowercased()
+        return stringCache[lang]?[key] ?? stringCache["en"]?[key] ?? key
+    }
+
     func localizedWithFallback(_ key: String) -> String {
         return localized(key)
     }

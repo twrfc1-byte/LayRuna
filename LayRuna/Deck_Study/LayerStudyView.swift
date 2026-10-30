@@ -249,26 +249,16 @@ struct LayerStudyView: View {
     
     private var deckStudyWithPreLayerAppear: some View {
         deckStudyWithSummaryOverlay
-            .onAppear {
-                if TutorLessonEligibility.shouldShowPreLayerReview(layer: layer, isPracticeMode: isPracticeMode),
-                   let prev = TutorLessonEligibility.previousLayerMasteredForPreLesson(layer: layer) {
-                    ElevenLabsService.shared.stop()
-                    SpeechSynthesizerService.shared.stop()
-                    preLayerLessonRoute = PreLayerLessonRoute(previousLayer: prev, entryLayer: layer)
-                } else if TutorLessonEligibility.shouldShowReturnRecapForIncompleteLayer(layer: layer, isPracticeMode: isPracticeMode) {
-                    ElevenLabsService.shared.stop()
-                    SpeechSynthesizerService.shared.stop()
-                    preLayerLessonRoute = PreLayerLessonRoute(previousLayer: layer, entryLayer: layer)
-                }
-            }
+            // The deck opens straight to its cards. (It used to auto-present a "recap" lesson on entry
+            // — a short scripted one; since the Classroom became a full spoken lesson that hijacked
+            // the deck. Lessons are taken and replayed from the Classroom: Lesson → Deck → Café.)
     }
     
     private var deckStudyAfterPreLayerRouteOnChange: some View {
         deckStudyWithPreLayerAppear
             .onChange(of: preLayerLessonRoute) { _, new in
                 if new != nil {
-                    ElevenLabsService.shared.stop()
-                    SpeechSynthesizerService.shared.stop()
+                    viewModel.stopAudio()
                 }
             }
     }
@@ -277,8 +267,7 @@ struct LayerStudyView: View {
         deckStudyAfterPreLayerRouteOnChange
             .onChange(of: showPostLayerTutorLesson) { _, new in
                 if new {
-                    ElevenLabsService.shared.stop()
-                    SpeechSynthesizerService.shared.stop()
+                    viewModel.stopAudio()
                 }
             }
     }
@@ -289,6 +278,10 @@ struct LayerStudyView: View {
                 if !isShowing && !showPostLayerTutorLesson {
                     postLessonPrefetched = nil
                 }
+            }
+            .onDisappear {
+                viewModel.stopAudio()
+                viewModel.saveResumePosition()
             }
     }
     
@@ -707,6 +700,14 @@ struct LayerStudyView: View {
                                 .foregroundColor(LayRunaTheme.Purple.textPrimary)
                         }
                         .lineLimit(1)
+                        
+                        // Words the pronunciation assessment flagged
+                        if !viewModel.weakWords.isEmpty {
+                            Text("voice.weak_words".localized(with: ["words": viewModel.weakWords.prefix(3).joined(separator: ", ")]))
+                                .font(LayRunaTheme.Typography.caption(12))
+                                .foregroundColor(LayRunaTheme.Purple.warning)
+                                .lineLimit(1)
+                        }
                         
                         // Score dots + percentage + checkmark
                         HStack(spacing: 6) {

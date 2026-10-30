@@ -8,6 +8,7 @@ import { useStore } from "../lib/store";
 import Paywall from "../components/Paywall";
 import GroupSection, { useCollapseAll } from "../components/GroupSection";
 import LayerRow from "../components/LayerRow";
+import { resumeLabel, useOpenSessions } from "../lib/sessions";
 
 // ClassroomHubView, laid out like Decks: every layer with its Lesson → Deck → Café status,
 // grouped and collapsible, so it's clear what's done and what's next.
@@ -17,6 +18,7 @@ export default function Classroom() {
   const d = derive(state);
   const nav = useNavigate();
   const [paywall, setPaywall] = useState(false);
+  const open = useOpenSessions(state.userId, state.targetLang.tts);
   const { collapseAll, expandAll, v } = useCollapseAll("classroom", GROUPS.map((g) => g.id));
   const total = GROUPS.reduce((a, g) => a + g.layerCodes.length, 0);
   const lessonsDone = GROUPS.reduce((a, g) => a + g.layerCodes.filter((c) => d.progressOf(c).lessonCompleted).length, 0);
@@ -54,6 +56,7 @@ export default function Classroom() {
                   unavailable: !d.available(code) && !state.decksLoading,
                   lessonDone: p.lessonCompleted, deckPct: p.progress, cafeDone: p.cafeCompleted,
                   isNext: nextLesson === code, pro: pro && !lock,
+                  resume: open[code]?.kind === "lesson" && !pro ? resumeLabel(t, open[code]) : undefined,
                   subtitle: p.lessonCompleted ? `✓ ${t("tutor.lesson.classroom.lesson_complete")} · ${t("classroom.review_lesson")}` : nextLesson === code ? t("web.pages.start_here") : undefined,
                 }} />
               );

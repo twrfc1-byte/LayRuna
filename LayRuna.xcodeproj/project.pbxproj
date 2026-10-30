@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A1DEC9A22F4758B500BF90E0 /* GLTFKit2 in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */; };
 		A1DEC9AF2F47593C00BF90E0 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = A1DEC9AE2F47593C00BF90E0 /* Supabase */; };
 /* End PBXBuildFile section */
 
@@ -43,7 +42,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1DEC9AF2F47593C00BF90E0 /* Supabase in Frameworks */,
-				A1DEC9A22F4758B500BF90E0 /* GLTFKit2 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,7 +94,6 @@
 			);
 			name = LayRuna;
 			packageProductDependencies = (
-				A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */,
 				A1DEC9AE2F47593C00BF90E0 /* Supabase */,
 			);
 			productName = LayRuna;
@@ -129,7 +126,6 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */,
-				A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A1EDAE042F3F9D240078CA88 /* Products */;
@@ -532,22 +528,9 @@
 				minimumVersion = 2.5.1;
 			};
 		};
-		A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/warrenm/GLTFKit2";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.5.15;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		A1DEC9A12F4758B500BF90E0 /* GLTFKit2 */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A1DEC9A02F4758B500BF90E0 /* XCRemoteSwiftPackageReference "GLTFKit2" */;
-			productName = GLTFKit2;
-		};
 		A1DEC9AE2F47593C00BF90E0 /* Supabase */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A1DEC99F2F47588D00BF90E0 /* XCRemoteSwiftPackageReference "supabase-swift" */;

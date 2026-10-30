@@ -85,6 +85,9 @@ struct CloudLayerProgress: Codable {
     let completedAt: String?
     let cafeUnlocked: Bool
     let cafeCompleted: Bool
+    /// When the row was last written (any device) — deck resume: the newest position wins.
+    var updatedAt: String? = nil
+    var cardsCorrect: Int? = nil
     
     enum CodingKeys: String, CodingKey {
         case layerCode = "layer_code"
@@ -94,6 +97,8 @@ struct CloudLayerProgress: Codable {
         case completedAt = "completed_at"
         case cafeUnlocked = "cafe_unlocked"
         case cafeCompleted = "cafe_completed"
+        case updatedAt = "updated_at"
+        case cardsCorrect = "cards_correct"
     }
 }
 
@@ -143,8 +148,12 @@ private struct DirectLayerProgress: Codable {
     let cafeUnlocked: Bool?
     let cafeCompleted: Bool?
     let lessonCompleted: Bool?  // migration 20260927120000_add_lesson_completed
+    var updatedAt: String? = nil
+    var cardsCorrect: Int? = nil
     
     enum CodingKeys: String, CodingKey {
+        case updatedAt = "updated_at"
+        case cardsCorrect = "cards_correct"
         case userId = "user_id"
         case layerCode = "layer_code"
         case progress
@@ -596,7 +605,9 @@ final class ProgressService: ObservableObject {
                         bestScore: layer.bestScore ?? 0,
                         completedAt: layer.completedAt,
                         cafeUnlocked: layer.cafeUnlocked ?? false,
-                        cafeCompleted: layer.cafeCompleted ?? false
+                        cafeCompleted: layer.cafeCompleted ?? false,
+                        updatedAt: layer.updatedAt,
+                        cardsCorrect: layer.cardsCorrect
                     )
                     
                     // Also restore to UserDefaults for local use

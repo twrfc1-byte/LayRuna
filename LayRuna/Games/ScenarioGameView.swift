@@ -3,15 +3,14 @@
 //  LayRuna
 //
 //  Immersive scenario-based conversation game
-//  UPGRADED: Voice support - NPC speaks via TTS, user responds verbally
+//  UPGRADED: Voice support - NPC speaks via VoiceService, user responds verbally (AudioEngine
+//  hands-free turn → SpeechService)
 //
 
 // ✅ LOCALIZED: All user-facing strings now use .localized
 
 import SwiftUI
 import Combine
-import AVFoundation
-import Speech
 
 struct ScenarioGameView: View {
     @StateObject private var viewModel = ScenarioGameViewModel()
@@ -39,6 +38,7 @@ struct ScenarioGameView: View {
         }
         .navigationTitle(viewModel.gameState == .levelSelect ? "games.select_level".localized : (viewModel.gameState == .selection ? "Scenarios" : ""))
         .navigationBarTitleDisplayMode(.inline)
+        .voiceUnavailableBanner()
         .toolbar {
             if viewModel.gameState == .selection {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -891,11 +891,7 @@ class ScenarioGameViewModel: ObservableObject {
     @Published var voiceNoMatch: String? = nil  // Shows what user said when no match found
     @Published var speechErrorMessage: String? = nil  // User-visible error when tap-to-speak fails
     
-    private var speechRecognizer: SFSpeechRecognizer?
-    private var hasTapInstalled = false  // Prevents removeTap when no tap was installed
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
-    private var audioEngine = AVAudioEngine()
+    private var listenID = 0
     
     var turnsRemaining: Int {
         guard let scenario = currentScenario else { return 0 }
@@ -908,7 +904,11 @@ class ScenarioGameViewModel: ObservableObject {
     init() {
         loadLevels()
         loadScenarios()
-        setupSpeechRecognition()
+        // Mic meter for the recording indicator (AudioEngine owns the microphone).
+        AudioEngine.shared.$inputLevel
+            .map { CGFloat($0) }
+            .receive(on: DispatchQueue.main)
+            .assign(to: &$audioLevel)
     }
     
     func loadLevels() {
@@ -940,195 +940,51 @@ class ScenarioGameViewModel: ObservableObject {
         gameState = .levelSelect
     }
     
-    private func setupSpeechRecognition() {
-        // 🔧 FIX: Use the user's actual target language, not hardcoded Spanish
-        let targetLangCode = UserDefaults.standard.string(forKey: "targetLanguageCode") ?? "es-ES"
-        speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: targetLangCode))
-        print("🎙️ ScenarioGame speech recognizer set to: \(targetLangCode)")
-    }
-    
     // MARK: - Voice Functions
     
+    /// Tap to speak: opens the mic for one hands-free turn. It ends on silence or on "Done", and is
+    /// then recognised by SpeechService in the target language (never primed with the options).
     func startListening() {
+        guard !isNPCSpeaking, !isListening else { return }
         TutorVoiceService.shared.stop()
         voiceNoMatch = nil
         speechErrorMessage = nil
+        liveTranscription = ""
+        isListening = true
+        listenID += 1
+        let id = listenID
         
-        guard let speechRecognizer = speechRecognizer, speechRecognizer.isAvailable else {
-            print("🎙️ Speech recognition not available for locale: \(speechRecognizer?.locale.identifier ?? "nil")")
-            speechErrorMessage = "games.speech_not_available".localized
-            return
-        }
-        
-        guard !isNPCSpeaking else {
-            print("🎙️ Waiting for NPC to finish speaking")
-            return
-        }
-        
-        Task { @MainActor in
-            let micGranted = await requestMicrophonePermission()
-            guard micGranted else {
-                speechErrorMessage = "games.mic_permission_required".localized
-                return
-            }
-            
-            SFSpeechRecognizer.requestAuthorization { [weak self] status in
-                DispatchQueue.main.async {
-                    guard let self = self else { return }
-                    switch status {
-                    case .authorized:
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            self.beginRecording()
-                        }
-                    case .denied:
-                        self.speechErrorMessage = "games.speech_permission_denied".localized
-                    case .restricted:
-                        self.speechErrorMessage = "games.speech_restricted".localized
-                    case .notDetermined:
-                        self.speechErrorMessage = "games.speech_not_determined".localized
-                    @unknown default:
-                        self.speechErrorMessage = "games.speech_not_available".localized
-                    }
-                }
+        Task {
+            do {
+                let utterance = try await LearnerTurn.shared.listen()
+                guard id == listenID else { return }
+                liveTranscription = "…"
+                let result = try await SpeechService.shared.recognize(utterance, locale: UserSession.shared.targetLanguage.code)
+                guard id == listenID else { return }
+                isListening = false
+                liveTranscription = result.text
+                matchTranscriptionToResponse()
+            } catch is CancellationError {
+                if id == listenID { isListening = false; liveTranscription = "" }
+            } catch {
+                guard id == listenID else { return }
+                print("🎙️ Scenario listening failed: \(error.localizedDescription)")
+                isListening = false
+                liveTranscription = ""
+                speechErrorMessage = LearnerTurn.message(for: error)
             }
         }
     }
     
-    private func requestMicrophonePermission() async -> Bool {
-        if #available(iOS 17.0, *) {
-            let status = AVAudioApplication.shared.recordPermission
-            switch status {
-            case .granted: return true
-            case .denied: return false
-            case .undetermined:
-                return await withCheckedContinuation { cont in
-                    AVAudioApplication.requestRecordPermission { granted in cont.resume(returning: granted) }
-                }
-            @unknown default: return false
-            }
-        } else {
-            let status = AVAudioSession.sharedInstance().recordPermission
-            switch status {
-            case .granted: return true
-            case .denied: return false
-            case .undetermined:
-                return await withCheckedContinuation { cont in
-                    AVAudioSession.sharedInstance().requestRecordPermission { granted in cont.resume(returning: granted) }
-                }
-            @unknown default: return false
-            }
-        }
-    }
-    
-    private func beginRecording() {
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        
-        if hasTapInstalled {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            hasTapInstalled = false
-        }
-        
-        // 🔧 FIX: Use .playAndRecord (not .record) so it transitions smoothly
-        // from ElevenLabs TTS playback. Use .default mode (not .measurement).
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            print("🎙️ Audio session error: \(error)")
-            speechErrorMessage = "games.recording_failed".localized
-            return
-        }
-        
-        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
-        
-        let inputNode = audioEngine.inputNode
-        guard let recognitionRequest = recognitionRequest else { return }
-        
-        recognitionRequest.shouldReportPartialResults = true
-        
-        // 🔧 FIX: Validate the recording format before installing tap
-        // After audio session switch, the format can have 0 channels on some devices
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
-            print("🎙️ Invalid audio format: sampleRate=\(recordingFormat.sampleRate), channels=\(recordingFormat.channelCount)")
-            // Retry after a brief delay to let the audio session settle
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                self?.beginRecording()
-            }
-            return
-        }
-        
-        recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
-            DispatchQueue.main.async {
-                if let result = result {
-                    self?.liveTranscription = result.bestTranscription.formattedString
-                }
-                
-                if error != nil || result?.isFinal == true {
-                    self?.finishRecording()
-                }
-            }
-        }
-        
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
-            let level = self?.calculateAudioLevel(buffer: buffer) ?? 0
-            DispatchQueue.main.async {
-                self?.audioLevel = CGFloat(level)
-            }
-        }
-        hasTapInstalled = true
-        
-        audioEngine.prepare()
-        
-        do {
-            try audioEngine.start()
-            isListening = true
-            liveTranscription = ""
-            print("🎙️ Recording started successfully")
-        } catch {
-            print("🎙️ Audio engine error: \(error)")
-            speechErrorMessage = "games.recording_failed".localized
-            isListening = false
-            if hasTapInstalled {
-                inputNode.removeTap(onBus: 0)
-                hasTapInstalled = false
-            }
-        }
-    }
-    
+    /// "Done": end the learner's turn now.
     func stopListening() {
-        finishRecording()
-        matchTranscriptionToResponse()
+        LearnerTurn.shared.end()
     }
     
     private func finishRecording() {
-        guard isListening || audioEngine.isRunning else { return }
-        
-        audioEngine.stop()
-        if hasTapInstalled {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            hasTapInstalled = false
-        }
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        recognitionRequest = nil
+        listenID += 1
+        LearnerTurn.shared.cancel()
         isListening = false
-        
-        // Reset audio session back to playback for TTS
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
-    }
-    
-    private func calculateAudioLevel(buffer: AVAudioPCMBuffer) -> Float {
-        guard let channelData = buffer.floatChannelData else { return 0 }
-        let channelDataValue = channelData.pointee
-        let channelDataValueArray = stride(from: 0, to: Int(buffer.frameLength), by: buffer.stride).map { channelDataValue[$0] }
-        let rms = sqrt(channelDataValueArray.map { $0 * $0 }.reduce(0, +) / Float(buffer.frameLength))
-        return rms
     }
     
     private func matchTranscriptionToResponse() {
@@ -1290,17 +1146,10 @@ class ScenarioGameViewModel: ObservableObject {
     private func speakNPCMessage(_ text: String) {
         isNPCSpeaking = true
         
-        // 🔧 FIX: Brief delay to let audio session settle after recording stops
-        // Prevents Code=-50 error when transitioning from .playAndRecord → .playback
         Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // 300ms
-            
-            let targetLanguage = UserDefaults.standard.string(forKey: "targetLanguageDbCode") ?? "es"
-            await TutorVoiceService.shared.speak(text, language: targetLanguage)
-            
-            await MainActor.run {
-                isNPCSpeaking = false
-            }
+            // AudioEngine keeps one session for play and record, so no settle delay is needed.
+            await TutorVoiceService.shared.speak(text)
+            isNPCSpeaking = false
         }
     }
     
@@ -1507,10 +1356,6 @@ class ScenarioGameViewModel: ObservableObject {
         conversationMessages = []
         voiceResponseCount = 0
         liveTranscription = ""
-        
-        // Configure audio for playback
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
         
         showNPCMessage()
     }

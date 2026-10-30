@@ -23,6 +23,9 @@ struct LayerDeckListView: View {
     @State private var isLoadingLayer = false  // FIXED: Loading state for deck entry
     /// Lesson → Deck → Café: a layer whose deck is still locked opens its lesson first.
     @State private var lessonLayer: Layer?
+    /// "Continue café" from a layer row.
+    @State private var cafeLayer: Layer?
+    @ObservedObject private var sessions = LearningSessionStore.shared
     
     // 🔥 NEW: Error handling states
     @State private var showErrorAlert = false
@@ -62,8 +65,15 @@ struct LayerDeckListView: View {
                                     expandedGroupId = expandedGroupId == group.id ? nil : group.id
                                 }
                             },
+                            summaries: sessions.summaries,
                             onSelectLayer: { layer in
                                 selectLayer(layer)
+                            },
+                            onContinueLesson: { layer in
+                                lessonLayer = layer
+                            },
+                            onContinueCafe: { layer in
+                                cafeLayer = layer
                             }
                         )
                     }
@@ -94,6 +104,8 @@ struct LayerDeckListView: View {
         }
         .onAppear {
             loadMyDecks()
+            // Open lessons / café scenes ("Continue"): one query per appearance.
+            Task { await sessions.refreshSummaries() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openCurriculumLayerInDecks)) { note in
             guard let raw = note.userInfo?["layerCode"] as? String else { return }
@@ -159,6 +171,11 @@ struct LayerDeckListView: View {
                     }
                 }
             )
+        }
+        .fullScreenCover(item: $cafeLayer) { layer in
+            NavigationStack {
+                LayRunaCafeView(layer: layer, onClose: { cafeLayer = nil })
+            }
         }
         // 🔥 NEW: Error alert when deck loading fails
         .alert("deck.error_loading_title".localized, isPresented: $showErrorAlert) {
@@ -649,7 +666,10 @@ struct LayerGroupSection: View {
     let isExpanded: Bool
     let placementLevelCode: String
     let onToggle: () -> Void
+    var summaries: [String: LearningSessionSummary] = [:]
     let onSelectLayer: (Layer) -> Void
+    var onContinueLesson: (Layer) -> Void = { _ in }
+    var onContinueCafe: (Layer) -> Void = { _ in }
     
     var body: some View {
         VStack(spacing: 0) {
@@ -699,13 +719,23 @@ struct LayerGroupSection: View {
             if isExpanded {
                 VStack(spacing: LayRunaTheme.Spacing.sm) {
                     ForEach(group.layers) { layer in
-                        LayerRowView(
-                            layer: layer,
-                            isUnlocked: isLayerUnlocked(layer),
-                            progress: layerProgress(for: layer),
-                            lockReason: lockReason(for: layer),
-                            onSelect: { onSelectLayer(layer) }
-                        )
+                        let unlocked = isLayerUnlocked(layer)
+                        VStack(spacing: 6) {
+                            LayerRowView(
+                                layer: layer,
+                                isUnlocked: unlocked,
+                                progress: layerProgress(for: layer),
+                                lockReason: lockReason(for: layer),
+                                onSelect: { onSelectLayer(layer) }
+                            )
+                            if unlocked, let lesson = summaries[LearningSessionStore.summaryKey(.lesson, layer.code)] {
+                                ResumeContinuePill(summary: lesson) { onContinueLesson(layer) }
+                            }
+                            if unlocked, LayerUnlockHelper.isCafeOpen(layerCode: layer.code),
+                               let cafe = summaries[LearningSessionStore.summaryKey(.cafe, layer.code)] {
+                                ResumeContinuePill(summary: cafe) { onContinueCafe(layer) }
+                            }
+                        }
                     }
                 }
                 .padding(.top, LayRunaTheme.Spacing.sm)

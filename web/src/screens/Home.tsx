@@ -9,6 +9,8 @@ import { useStore } from "../lib/store";
 import { useReviewQueue } from "../lib/review";
 import FluencyCard from "../components/FluencyCard";
 import { InstallPrompt } from "../components/InstallPrompt";
+import { layerByCode } from "../data/curriculum";
+import { resumeLabel, resumePath, useOpenSessions } from "../lib/sessions";
 
 const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n));
 
@@ -20,6 +22,10 @@ export default function Home() {
   const d = derive(state);
   const nav = useNavigate();
   const review = useReviewQueue(20);
+  // Open lessons / Café scenes, newest first: "Continue where you left off".
+  const open = Object.values(useOpenSessions(state.userId, state.targetLang.tts))
+    .filter((o) => layerByCode(o.layerCode) && !d.lock(o.layerCode) && d.available(o.layerCode))
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 3);
   const pace = PACES[state.pace];
   const tasks = [
     { Icon: BookOpen, label: t("task.study_words", { count: pace.words }), done: state.today.words, goal: pace.words, to: d.next ? `/study/${d.next.code}` : "/decks" },
@@ -89,6 +95,16 @@ export default function Home() {
 
       <section>
         <h2 className="section-title">{t("home.whats_next")}</h2>
+        {open.map((o) => (
+          <Link key={o.layerCode} to={resumePath(o)} className="layer-row" style={{ marginBottom: 12, borderColor: "var(--olive)", borderWidth: 2 }}>
+            <span className="layer-code" style={{ background: "#e3edf1" }}>{o.kind === "lesson" ? <Library size={24} /> : <Coffee size={24} />}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 19 }}>{t(layerByCode(o.layerCode)!.nameKey)}</span>
+              <span className="pill olive" style={{ margin: "4px 0" }}>{resumeLabel(t, o, true)}</span>
+            </span>
+            <ChevronRight size={20} color="var(--text-2)" />
+          </Link>
+        ))}
         {review.total > 0 && (
           <Link to="/review" className="layer-row" style={{ marginBottom: 12 }}>
             <span className="layer-code" style={{ background: "#fff4c7", color: "#b58300" }}><RotateCcw size={24} /></span>

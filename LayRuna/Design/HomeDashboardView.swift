@@ -39,6 +39,20 @@ struct HomeDashboardView: View {
     @State private var showAIDeckGenerator = false
     @State private var selectedLayer: Layer?
     @State private var isLoadingAIDeck = false
+    @ObservedObject private var sessions = LearningSessionStore.shared
+    /// "Pick up where you left off": an open Classroom lesson / Café scene.
+    @State private var resumeLessonLayer: Layer?
+    @State private var resumeCafeLayer: Layer?
+
+    /// Open lessons / café scenes, newest first (at most 3).
+    private var openSessions: [LearningSessionSummary] {
+        let known = Set(LayerMethodCurriculum.allLayerCodes.map { $0.lowercased() })
+        return sessions.summaries.values
+            .filter { known.contains($0.layerCode) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(3)
+            .map { $0 }
+    }
     
     private var showStreakReminder: Bool {
         streakReminders
@@ -62,6 +76,11 @@ struct HomeDashboardView: View {
                     
                     // Header with greeting
                     headerView
+
+                    // Pick up where you left off (open lesson / café scene)
+                    if !openSessions.isEmpty {
+                        resumeSection
+                    }
                     
                     // Stats triptych (Level, Streak, XP) at top
                     statsTriptych
@@ -100,6 +119,7 @@ struct HomeDashboardView: View {
             Task {
                 await viewModel.refresh()
             }
+            Task { await sessions.refreshSummaries() }
         }
         .onChange(of: localization.currentLanguage) { _, _ in
             // Rebuild "What's next", next best action, and today's plan in the new language
@@ -143,8 +163,59 @@ struct HomeDashboardView: View {
                 }
             }
         }
+        .fullScreenCover(item: $resumeLessonLayer) { layer in
+            ClassroomLessonSheet(
+                layer: layer,
+                onContinue: {
+                    resumeLessonLayer = nil
+                    LearningProfileService.shared.refresh()
+                    Task { await viewModel.refresh() }
+                },
+                onPracticeVocabulary: {
+                    resumeLessonLayer = nil
+                    NotificationCenter.default.post(name: .switchToDecksTab, object: nil)
+                    NotificationCenter.default.post(
+                        name: .openCurriculumLayerInDecks,
+                        object: nil,
+                        userInfo: ["layerCode": layer.code]
+                    )
+                }
+            )
+        }
+        .fullScreenCover(item: $resumeCafeLayer) { layer in
+            NavigationStack {
+                LayRunaCafeView(layer: layer, onClose: {
+                    resumeCafeLayer = nil
+                    LearningProfileService.shared.refresh()
+                })
+            }
+        }
         .sheet(isPresented: $showAIDeckGenerator) {
             AIDeckGeneratorSheet()
+        }
+    }
+
+    // MARK: - Pick up where you left off
+
+    private var resumeSection: some View {
+        VStack(alignment: .leading, spacing: LayRunaTheme.Spacing.sm) {
+            Text("resume.home_title".localized)
+                .font(LayRunaTheme.Typography.headline(16))
+                .foregroundColor(LayRunaTheme.Purple.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(openSessions) { s in
+                ResumeContinuePill(summary: s, action: { openResume(s) }, showsLayer: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func openResume(_ s: LearningSessionSummary) {
+        let canonical = LayerMethodCurriculum.allLayerCodes.first { $0.lowercased() == s.layerCode } ?? s.layerCode
+        let layer = LayerMethodCurriculum.layer(for: canonical)
+        switch s.kind {
+        case .cafe: resumeCafeLayer = layer
+        case .lesson, .deck: resumeLessonLayer = layer
         }
     }
     

@@ -34,6 +34,7 @@ struct StorytellingGameView: View {
         }
         .navigationTitle("games.storytelling".localized)
         .navigationBarTitleDisplayMode(.inline)
+        .voiceUnavailableBanner()
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 switch viewModel.phase {

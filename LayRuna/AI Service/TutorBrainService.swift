@@ -171,11 +171,24 @@ nonisolated struct BrainCafeTurn: Codable, Sendable {
     let translation: String?
     let corrections: [BrainCorrection]?
     let coachTip: String?
+    /// Phase 3: how locals would naturally say it (colloquial / regional), shown as a tip card.
+    let localTip: String?
     let suggestions: [String]?
     let stageComplete: Bool?
     let nextStageIndex: Int?
     let sceneOver: Bool?
     let stageTitle: String?
+    /// Phase 1: the scene's key phrases (Café completion) and the cumulative ids said so far.
+    let keyPhrases: [BrainKeyPhrase]?
+    let keySaid: [String]?
+}
+
+/// One key phrase of the Café scene (CONTRACT Phase 1: `keyPhrases`).
+nonisolated struct BrainKeyPhrase: Codable, Sendable, Hashable {
+    let cardId: String
+    let target: String
+    let base: String?
+    let said: Bool?
 }
 
 nonisolated struct BrainScenarioStage: Codable, Sendable {
@@ -297,7 +310,8 @@ nonisolated enum BrainAnswerMatcher {
         if said.isEmpty { return .wrong }
         let score = bestScore(answer: answer, expected: expected)
         if score >= 0.88 { return .correct }
-        if score < 0.2 { return .wrong }
+        // Never mark an answer wrong locally: a native colloquial answer ("¿Me pones una caña?") can
+        // share no words with the deck's. Anything that isn't clearly right goes to `check_answer`.
         return .inconclusive
     }
 }
@@ -418,6 +432,8 @@ final class TutorBrainService {
             let prompt: String
             let expected: [String]
             let learnerAnswer: String
+            /// Dialect (e.g. "es-ES"), so local colloquial answers are accepted.
+            let region: String
         }
         let s = UserSession.shared
         return try await call(Body(
@@ -425,16 +441,18 @@ final class TutorBrainService {
             baseLang: s.baseLanguage.shortCode,
             prompt: prompt,
             expected: expected,
-            learnerAnswer: learnerAnswer
+            learnerAnswer: learnerAnswer,
+            region: s.targetLanguage.code
         ))
     }
 
-    func cafeTurn(_ shared: BrainShared, stageIndex: Int, messages: [BrainChatMessage], usedWords: [String]) async throws -> BrainCafeTurn {
-        struct Extra: Encodable { let stageIndex: Int; let messages: [BrainChatMessage]; let usedWords: [String] }
+    /// `keySaid`: card ids of the key phrases already said this session (cumulative; nil = omitted).
+    func cafeTurn(_ shared: BrainShared, stageIndex: Int, messages: [BrainChatMessage], usedWords: [String], keySaid: [String]? = nil) async throws -> BrainCafeTurn {
+        struct Extra: Encodable { let stageIndex: Int; let messages: [BrainChatMessage]; let usedWords: [String]; let keySaid: [String]? }
         return try await call(ModeBody(
             mode: "cafe_turn",
             shared: shared,
-            extra: Extra(stageIndex: stageIndex, messages: Array(messages.suffix(16)), usedWords: usedWords)
+            extra: Extra(stageIndex: stageIndex, messages: Array(messages.suffix(16)), usedWords: usedWords, keySaid: keySaid)
         ))
     }
 

@@ -1,7 +1,7 @@
 // elevenlabs-tts — server-side proxy for ElevenLabs text-to-speech.
 // Requires a signed-in Supabase user (Authorization: Bearer <access token>).
 // Secret: ELEVENLABS_API_KEY (set with `supabase secrets set`).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.41.1";
+import { consume, GuardError, requireMember } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,10 +18,45 @@ const VOICES: Record<string, string> = {
   business: "nPczCjzI2devNBz1zQrb", // Brian / Fred
 };
 const FALLBACK_VOICE = "EXAVITQu4vr4xnSDxMaL";
-const ALLOWED_VOICES = new Set(Object.values(VOICES));
 
-const MAX_TEXT = 1000;
-const MAX_BODY_BYTES = 16 * 1024;
+// Native-dialect voices: target locale (or 2-letter language) → personality → ElevenLabs voice id.
+// The tutor is a native speaker of the dialect being learned and keeps that voice (and accent)
+// even when explaining in the learner's own language. Missing entries use the defaults above.
+// Overridable without a deploy via the TUTOR_DIALECT_VOICES secret (same JSON shape).
+const DIALECT_VOICES: Record<string, Record<string, string>> = {
+  // Spanish (Spain) — Castilian voices from the ElevenLabs Voice Library.
+  "es-ES": {
+    friendly: "AxFLn9byyiDbMn5fmyqu", // Sofia   · Aitana — warm, friendly, expressive
+    playful: "Sp57wugtIMQc3lhms94f",  // Kayla   · Cora — relaxed & natural
+    calm: "KHCvMklQZZo0O30ERnVn",     // Claudia · Sara Martín — gentle and layered
+    direct: "Xdk5eWaS3lO6Yz2HBOBv",   // George  · Gabriel Blanco — measured and relatable
+    business: "6xftrpatV0jGmFHxDjUv", // Fred    · Martín Osborne — mature and polished
+  },
+  // Spanish (Mexico)
+  "es-MX": {
+    friendly: "twZzvyYIl5ntDHC1Vatv", // Sofia   · Angélica — friendly, energetic
+    playful: "ewn5JTa3lNPY8QVuZJi6",  // Kayla   · Ana Sofía — conversational
+    calm: "TjzGVFe6ML7YmlZPwRGG",     // Claudia · Dany
+    direct: "vPrtQbTwtAoP87VnQmID",   // George  · Mateo Aragón — warm, clear
+    business: "iDEmt5MnqUotdwCIVplo", // Fred    · Enrique Mondragón — elegant
+  },
+};
+
+function dialectVoices(): Record<string, Record<string, string>> {
+  try {
+    const env = JSON.parse(Deno.env.get("TUTOR_DIALECT_VOICES") ?? "{}");
+    return { ...DIALECT_VOICES, ...(env && typeof env === "object" ? env : {}) };
+  } catch {
+    return DIALECT_VOICES;
+  }
+}
+const ALLOWED_VOICES = () => new Set([
+  ...Object.values(VOICES),
+  ...Object.values(dialectVoices()).flatMap((m) => Object.values(m)),
+]);
+
+const MAX_TEXT = 2000;
+const MAX_BODY_BYTES = 32 * 1024;
 const MODEL_QUALITY = "eleven_multilingual_v2";
 const MODEL_FAST = "eleven_turbo_v2_5";
 
@@ -32,27 +67,61 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-async function requireUser(req: Request): Promise<Response | null> {
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return json({ error: "Missing auth header" }, 401);
+function resolveVoice(voiceId: unknown, personalityId: unknown, targetLocale: unknown): string {
+  // 1) A native voice for the dialect being learned always wins.
+  if (typeof personalityId === "string" && typeof targetLocale === "string" && targetLocale) {
+    const map = dialectVoices();
+    const exact = Object.keys(map).find((k) => k.toLowerCase() === targetLocale.toLowerCase());
+    const lang = targetLocale.slice(0, 2).toLowerCase();
+    const hit = (exact && map[exact]?.[personalityId]) || map[lang]?.[personalityId];
+    if (hit) return hit;
   }
-  const userClient = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_ANON_KEY")!,
-    { global: { headers: { Authorization: authHeader } } },
-  );
-  const { data: { user }, error } = await userClient.auth.getUser();
-  if (error || !user || (user as { is_anonymous?: boolean }).is_anonymous) {
-    return json({ error: "Sign in required" }, 401);
-  }
-  return null;
-}
-
-function resolveVoice(voiceId: unknown, personalityId: unknown): string {
-  if (typeof voiceId === "string" && ALLOWED_VOICES.has(voiceId)) return voiceId;
+  if (typeof voiceId === "string" && ALLOWED_VOICES().has(voiceId)) return voiceId;
   if (typeof personalityId === "string" && VOICES[personalityId]) return VOICES[personalityId];
   return FALLBACK_VOICE;
+}
+
+// Only these accounts may add Voice Library voices to the ElevenLabs account (uses paid voice slots).
+const ADMIN_USER_IDS = new Set(["e1fc2e7b-d952-426c-9d81-88b7e592fd35", ...(Deno.env.get("ADMIN_USER_IDS") ?? "").split(",").map((x) => x.trim()).filter(Boolean)]);
+
+/** Admin: adds Voice Library voices to the account so the API can use them. body.voices: [{owner, id, name}] */
+async function addVoices(apiKey: string, body: Record<string, unknown>): Promise<Response> {
+  const list = Array.isArray(body.voices) ? (body.voices as Record<string, unknown>[]).slice(0, 10) : [];
+  const results: Record<string, unknown>[] = [];
+  for (const v of list) {
+    const owner = typeof v.owner === "string" ? v.owner : "", id = typeof v.id === "string" ? v.id : "";
+    const name = typeof v.name === "string" ? v.name.slice(0, 60) : id;
+    if (!owner || !id) { results.push({ id, error: "owner and id required" }); continue; }
+    const r = await fetch(`https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, {
+      method: "POST",
+      headers: { "xi-api-key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ new_name: name }),
+    });
+    const out = await r.json().catch(() => ({}));
+    results.push({ id, name, status: r.status, voice_id: out?.voice_id ?? null, detail: r.ok ? null : JSON.stringify(out).slice(0, 200) });
+  }
+  return json({ results });
+}
+
+/** Voices on this ElevenLabs account plus a Voice Library search, for choosing native-dialect tutors. */
+async function listVoices(apiKey: string, body: Record<string, unknown>): Promise<Response> {
+  const q = (k: string) => (typeof body[k] === "string" ? (body[k] as string).slice(0, 40) : "");
+  const headers = { "xi-api-key": apiKey };
+  const mine = await fetch("https://api.elevenlabs.io/v1/voices", { headers }).then((r) => r.ok ? r.json() : { voices: [] }).catch(() => ({ voices: [] }));
+  const params = new URLSearchParams({ page_size: "30", sort: "trending" });
+  for (const k of ["language", "accent", "gender", "age", "search", "use_cases"]) if (q(k)) params.set(k, q(k));
+  const lib = await fetch(`https://api.elevenlabs.io/v1/shared-voices?${params}`, { headers }).then((r) => r.ok ? r.json() : { voices: [] }).catch(() => ({ voices: [] }));
+  const sub = await fetch("https://api.elevenlabs.io/v1/user/subscription", { headers }).then((r) => r.ok ? r.json() : null).catch(() => null);
+  return json({
+    plan: sub ? { tier: sub.tier, characters_used: sub.character_count, characters_limit: sub.character_limit, voice_slots_used: sub.voice_slots_used, voice_limit: sub.voice_limit, resets_unix: sub.next_character_count_reset_unix } : null,
+    mapped: dialectVoices(),
+    account: (mine.voices ?? []).map((v: Record<string, unknown>) => ({ id: v.voice_id, name: v.name, category: v.category, labels: v.labels, preview: v.preview_url })),
+    library: (lib.voices ?? []).map((v: Record<string, unknown>) => ({
+      id: v.voice_id, owner: v.public_owner_id, name: v.name, language: v.language, accent: v.accent, gender: v.gender, age: v.age,
+      descriptive: v.descriptive, use_case: v.use_case, category: v.category, description: typeof v.description === "string" ? v.description.slice(0, 160) : null,
+      preview: v.preview_url, free_users_allowed: v.free_users_allowed,
+    })),
+  });
 }
 
 function clampSpeed(speed: unknown): number {
@@ -110,8 +179,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const authFail = await requireUser(req);
-    if (authFail) return authFail;
+    const member = await requireMember(req);
 
     const apiKey = Deno.env.get("ELEVENLABS_API_KEY");
     if (!apiKey) return json({ error: "TTS not configured" }, 500);
@@ -127,13 +195,21 @@ Deno.serve(async (req) => {
     }
     if (!body || typeof body !== "object") return json({ error: "Invalid JSON" }, 400);
 
+    if (body.mode === "voices") return await listVoices(apiKey, body);
+    if (body.mode === "add_voices") {
+      if (!ADMIN_USER_IDS.has(member.userId)) return json({ error: "Not allowed", code: "admin_only" }, 403);
+      return await addVoices(apiKey, body);
+    }
+
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!text) return json({ error: "text is required" }, 400);
     if (text.length > MAX_TEXT) {
       return json({ error: `text exceeds ${MAX_TEXT} characters` }, 400);
     }
+    // Daily fair-use allowance, charged by characters (ElevenLabs bills per character).
+    await consume(member, "tts_chars", text.length);
 
-    const voiceId = resolveVoice(body.voiceId, body.personalityId);
+    const voiceId = resolveVoice(body.voiceId, body.personalityId, body.targetLocale);
     const speed = clampSpeed(body.speed);
     const fast = body.model === "fast";
     // "pcm16": raw 16 kHz mono 16-bit PCM for the Anam live avatar (audio passthrough).
@@ -158,6 +234,7 @@ Deno.serve(async (req) => {
       },
     });
   } catch (e) {
+    if (e instanceof GuardError) return json({ error: e.message, code: e.code }, e.status);
     console.error("elevenlabs-tts error", e);
     return json({ error: "Internal error" }, 500);
   }

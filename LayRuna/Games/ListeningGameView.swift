@@ -4,14 +4,13 @@
 //
 //  Audio challenge - hear a word spoken and identify the correct translation
 //  UPDATED: Level = vocabulary layer, Difficulty = speech speed
-//  Uses ElevenLabs via TutorVoiceService
+//  Uses the tutor's voice via TutorVoiceService → VoiceService
 //
 
 // ✅ LOCALIZED: All user-facing strings now use .localized
 
 import SwiftUI
 import Combine
-import AVFoundation
 
 struct ListeningGameView: View {
     @StateObject private var viewModel = ListeningGameViewModel()
@@ -41,6 +40,7 @@ struct ListeningGameView: View {
         }
         .navigationTitle("nav.listening".localized)
         .navigationBarTitleDisplayMode(.inline)
+        .voiceUnavailableBanner()
         .onAppear { viewModel.loadLevels() }
         .onDisappear {
             viewModel.cleanup()
@@ -743,8 +743,7 @@ class ListeningGameViewModel: ObservableObject {
         
         isPlaying = true
         
-        let targetLang = UserDefaults.standard.string(forKey: "targetLanguageDbCode") ?? "es"
-        await TutorVoiceService.shared.speak(question.audioWord, language: targetLang)
+        await TutorVoiceService.shared.speak(question.audioWord)
         
         isPlaying = false
     }

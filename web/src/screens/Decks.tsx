@@ -7,6 +7,7 @@ import { useStore } from "../lib/store";
 import GroupSection, { useCollapseAll } from "../components/GroupSection";
 import LayerRow from "../components/LayerRow";
 import CustomDecks from "../components/CustomDecks";
+import { resumeLabel, resumePath, useOpenSessions } from "../lib/sessions";
 
 // LayerDeckListView: groups with progress rings, sequential unlocks, collapsible
 // sections. Decks come from Supabase for the current base → target pair.
@@ -19,6 +20,7 @@ export default function Decks() {
   const lang = langName(state.targetLang.code, ui);
   const isSpanish = state.targetLang.code === "es";
   const { collapseAll, expandAll, v } = useCollapseAll("decks", GROUPS.map((g) => g.id));
+  const open = useOpenSessions(state.userId, state.targetLang.tts);
 
   return (
     <div>
@@ -46,12 +48,13 @@ export default function Decks() {
               const p = d.progressOf(code);
               const lock = d.lock(code);
               return (
-                <LayerRow key={code} onOpen={() => nav(d.deckOpen(code) ? `/study/${code}` : `/lesson/${code}`)} s={{
+                <LayerRow key={code} onOpen={() => nav(open[code] ? resumePath(open[code]) : d.deckOpen(code) ? `/study/${code}` : `/lesson/${code}`)} s={{
                   code, name: t(layerByCode(code)!.nameKey), color: g.color,
                   locked: !!lock, lockText: lock ? t(lock.key, { layer: lock.layer }) : undefined,
                   unavailable: !d.available(code) && !state.decksLoading,
                   lessonDone: p.lessonCompleted, deckPct: p.progress, cafeDone: p.cafeCompleted,
                   isNext: d.next?.code === code,
+                  resume: open[code] ? resumeLabel(t, open[code], true) : undefined,
                   subtitle: !lock && !d.deckOpen(code) ? t("web.lock.start_with_lesson") : undefined,
                 }} />
               );

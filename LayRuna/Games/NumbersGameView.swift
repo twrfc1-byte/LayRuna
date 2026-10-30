@@ -8,7 +8,6 @@
 //
 
 import SwiftUI
-import AVFoundation
 import Combine
 
 // MARK: - Level Ranges
@@ -245,56 +244,61 @@ final class NumbersGameViewModel: ObservableObject {
         feedbackMessage = nil
     }
     
+    /// Tap to say: opens the mic (AudioEngine hands-free turn). The turn ends on silence or on
+    /// "I said it", then SpeechService recognises it.
     func startRecording() {
-        do {
-            try WhisperSpeechService.shared.startRecording()
-            isRecording = true
-        } catch {
-            showMicPermissionAlert = true
-            feedbackMessage = "numbers.mic_error".localized
+        guard !isRecording, !isProcessing else { return }
+        let question = currentIndex
+        isRecording = true
+        feedbackMessage = nil
+        Task {
+            let outcome: Result<Utterance, Error>
+            do { outcome = .success(try await LearnerTurn.shared.listen()) } catch { outcome = .failure(error) }
+            guard question == currentIndex, gameState == .playing else { return }
+            isRecording = false
+            if case .failure(let error) = outcome {
+                if error is CancellationError { return }
+                if case AudioEngineError.microphoneDenied = error {
+                    showMicPermissionAlert = true
+                    feedbackMessage = "numbers.mic_error".localized
+                    return
+                }
+            }
+            isProcessing = true
+            feedbackMessage = "numbers.checking".localized
+            await evaluateSpokenAndAdvance(outcome)
         }
     }
     
     func submitSpokenAnswer() {
-        guard isRecording || isProcessing else { return }
-        if isRecording {
-            WhisperSpeechService.shared.stopRecording()
-            isRecording = false
-        }
-        isProcessing = true
-        feedbackMessage = "numbers.checking".localized
-        Task { await evaluateSpokenAndAdvance() }
+        guard isRecording else { return }
+        LearnerTurn.shared.end()   // the listening task evaluates what was said
     }
     
-    private func evaluateSpokenAndAdvance() async {
+    private func evaluateSpokenAndAdvance(_ outcome: Result<Utterance, Error>) async {
         defer { isProcessing = false }
         guard let q = currentQuestion, q.type == .say else { return }
         let transcribed: String
         do {
-            // Whisper prompt: use the spoken form + digit so the model expects Spanish/English words (digits-only hint made Whisper mis-transcribe)
-            let whisperHint = "\(q.spelled), \(q.number)"
-            transcribed = try await WhisperSpeechService.shared.transcribe(language: targetLanguageCode, expectedWord: whisperHint)
+            // No hint: the expected number never primes recognition.
+            transcribed = try await SpeechService.shared.recognize(try outcome.get(), locale: UserSession.shared.targetLanguage.code).text
         } catch {
-            await MainActor.run {
-                feedbackMessage = "numbers.try_next".localized
-                advanceToNext()
-            }
+            // Didn't catch it / connection lost: say so and let them try the same number again.
+            feedbackMessage = LearnerTurn.message(for: error)
             return
         }
         let match = isSpokenMatch(transcribed: transcribed, expected: q.spelled, number: q.number)
         if !match {
-            print("🔢 Numbers (say): no match — Whisper: \"\(transcribed)\" | expected: \"\(q.spelled)\" (\(q.number))")
+            print("🔢 Numbers (say): no match — heard: \"\(transcribed)\" | expected: \"\(q.spelled)\" (\(q.number))")
         }
-        await MainActor.run {
-            if match {
-                score += 1
-                feedbackMessage = "numbers.correct".localized
-                HapticHelper.correctAnswer()
-            } else {
-                feedbackMessage = "numbers.try_next".localized
-            }
-            advanceToNext()
+        if match {
+            score += 1
+            feedbackMessage = "numbers.correct".localized
+            HapticHelper.correctAnswer()
+        } else {
+            feedbackMessage = "numbers.try_next".localized
         }
+        advanceToNext()
     }
     
     /// Normalize speech text for comparison (accents, punctuation; hyphens → space).
@@ -386,7 +390,8 @@ final class NumbersGameViewModel: ObservableObject {
     }
     
     func endGameEarly() {
-        if isRecording { WhisperSpeechService.shared.stopRecording(); isRecording = false }
+        LearnerTurn.shared.cancel()
+        isRecording = false
         endGame()
     }
     
@@ -398,7 +403,8 @@ final class NumbersGameViewModel: ObservableObject {
     }
     
     func cleanup() {
-        if isRecording { WhisperSpeechService.shared.stopRecording() }
+        LearnerTurn.shared.cancel()
+        isRecording = false
     }
     
     /// Allow one small typo on longer answers (keyboard learners).

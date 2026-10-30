@@ -12,6 +12,7 @@ import { useReviewQueue } from "../lib/review";
 import { derive } from "../lib/derived";
 import * as db from "../lib/supabase";
 import { useLang, useT } from "../lib/i18n";
+import { readDeckExtras, writeDeckExtras, type DeckExtras } from "../lib/sessions";
 
 type Phase = "ready" | "result" | "summary" | "done";
 interface Result { heard: string; final: number; mastered: boolean; grade: Grade; spoken: boolean }
@@ -56,7 +57,9 @@ export default function LayerStudy() {
       </div></div>
     );
   }
-  return <StudySession key={`${code}-${run}`} code={code} deck={cards} restart={() => setRun((r) => r + 1)} />;
+  // A part-done deck reopens where it was left (CONTRACT.md "Resume"): only the first run resumes;
+  // "review deck again" starts at card 1.
+  return <StudySession key={`${code}-${run}`} code={code} deck={cards} resume={run === 0} restart={() => setRun((r) => r + 1)} />;
 }
 
 /** Smart review: due cards from the shared history, mixed across layers. */
@@ -111,31 +114,94 @@ export function CustomStudy() {
   return <StudySession key={`${deckId}-${run}`} code="custom" deck={cards} review title={title} restart={() => setRun((r) => r + 1)} />;
 }
 
-function StudySession({ code, deck, restart, review, title }: { code: string; deck: (Card & { layer_code?: string })[]; restart: () => void; review?: boolean; title?: string }) {
+/**
+ * Where a layer deck resumes: this device's in-session extras when they're current, else the
+ * cloud card_index (layer_progress, written by any device) when the deck is part-done.
+ */
+function resumePoint(uid: string | null, code: string, lang: string, deckLen: number, cardIndex: number, cloudAt: number): DeckExtras | null {
+  const local = readDeckExtras(uid, code, lang);
+  const ci = cardIndex > 0 && cardIndex < deckLen ? cardIndex : 0;
+  const localOk = local && local.deckLen === deckLen && (local.idx > 0 || local.reviewing);
+  // Another device got further since this device's copy: its position wins.
+  const cloudNewer = ci > 0 && local && cloudAt > Date.parse(local.savedAt) + 5000 && ci !== local.idx;
+  if (localOk && !cloudNewer) return local;
+  if (!ci) return null;
+  return { deckLen, idx: ci, reviewing: false, queueIds: [], reviewIds: [], firstPass: {}, xp: 0, drills: [], savedAt: new Date().toISOString() };
+}
+
+function StudySession({ code, deck, restart, review, title, resume }: { code: string; deck: (Card & { layer_code?: string })[]; restart: () => void; review?: boolean; title?: string; resume?: boolean }) {
   const t = useT();
   const ui = useLang();
   const nav = useNavigate();
-  const { state, finishLayerStudy, finishReview, recordCardReview } = useStore();
+  const { state, finishLayerStudy, finishReview, recordCardReview, saveDeckPosition } = useStore();
+  const lang = state.targetLang.tts;
+  const resumable = !review && !!resume;
+  // Read once, on open.
+  const [start] = useState<DeckExtras | null>(() => {
+    if (!resumable) return null;
+    const lp = state.layers[code];
+    return resumePoint(state.userId, code, lang, deck.length, lp?.cardIndex ?? 0, lp?.updatedAt ? Date.parse(lp.updatedAt) : 0);
+  });
+  const byId = useMemo(() => new Map(deck.map((c) => [c.id, c])), [deck]);
+  const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((c): c is Card => !!c);
   const layer = layerByCode(code);
   const flip = state.showTargetFirst;
   const answerLang = flip ? state.baseLang : state.targetLang;
   const promptLang = flip ? state.targetLang : state.baseLang;
 
-  const [queue, setQueue] = useState<Card[]>(deck);
-  const [idx, setIdx] = useState(0);
-  const [reviewing, setReviewing] = useState(false);
-  const [phase, setPhase] = useState<Phase>("ready");
+  const [queue, setQueue] = useState<Card[]>(() => (start?.reviewing && pick(start.queueIds).length ? pick(start.queueIds) : deck));
+  const [idx, setIdx] = useState(() => (start ? Math.min(start.idx, (start.reviewing ? pick(start.queueIds).length || deck.length : deck.length) - 1) : 0));
+  const [reviewing, setReviewing] = useState(() => !!start?.reviewing && pick(start.queueIds).length > 0);
+  // Closed on the "main phase done" summary: back on the summary.
+  const [phase, setPhase] = useState<Phase>(() => (start && !start.reviewing && deck.every((c) => c.id in start.firstPass) ? "summary" : "ready"));
   const [peeked, setPeeked] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  const [xp, setXp] = useState(0);
-  const [firstPass, setFirstPass] = useState<Record<string, boolean>>({});
-  const [reviewQueue, setReviewQueue] = useState<Card[]>([]);
-  const drills = useRef<Drill[]>([]);
+  const [xp, setXp] = useState(start?.xp ?? 0);
+  const [firstPass, setFirstPass] = useState<Record<string, boolean>>(start?.firstPass ?? {});
+  const [reviewQueue, setReviewQueue] = useState<Card[]>(() => (start ? pick(start.reviewIds) : []));
+  const drills = useRef<Drill[]>(start?.drills ?? []);
   const started = useRef(Date.now());
   const cardShownAt = useRef(Date.now());
   const [completion, setCompletion] = useState<{ correct: number; reviewed: number; xp: number; passed: boolean } | null>(null);
+
+  // ---- Part-done deck: keep the position (cloud card_index, ≤ 1 write per 2 s) + extras (this device). ----
+  const finished = useRef(false);
+  const pos = useRef({ timer: 0, pending: null as number | null, last: 0, sent: resumable ? state.layers[code]?.cardIndex ?? 0 : 0 });
+  const sendPos = () => {
+    const p = pos.current;
+    if (p.timer) { window.clearTimeout(p.timer); p.timer = 0; }
+    if (p.pending === null || finished.current) return;
+    saveDeckPosition(code, p.pending);
+    p.sent = p.pending;
+    p.pending = null;
+    p.last = Date.now();
+  };
+  const queuePos = (i: number) => {
+    const p = pos.current;
+    if (i === p.sent && p.pending === null) return;
+    p.pending = i;
+    if (!p.timer) p.timer = window.setTimeout(sendPos, Math.max(0, p.last + 2000 - Date.now()));
+  };
+  useEffect(() => {
+    if (!resumable) return;
+    const onHide = () => { if (document.visibilityState === "hidden") sendPos(); };
+    window.addEventListener("pagehide", sendPos);
+    document.addEventListener("visibilitychange", onHide);
+    return () => { window.removeEventListener("pagehide", sendPos); document.removeEventListener("visibilitychange", onHide); sendPos(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!resumable || finished.current || phase === "done") return;
+    const graded = Object.keys(firstPass).length;
+    if (!graded && !start) return; // nothing done yet
+    writeDeckExtras(state.userId, code, lang, {
+      deckLen: deck.length, idx, reviewing, queueIds: reviewing ? queue.map((c) => c.id) : [], reviewIds: reviewQueue.map((c) => c.id),
+      firstPass, xp, drills: drills.current, savedAt: new Date().toISOString(),
+    });
+    // Never "finished" (== card count) while part-done, so every device resumes rather than restarts.
+    queuePos(reviewing || phase === "summary" ? deck.length - 1 : Math.min(idx, deck.length - 1));
+  }, [idx, reviewing, phase, firstPass, reviewQueue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const card = queue[idx];
   const prompt = card ? (flip ? firstForm(card.back) : card.front) : "";
@@ -192,13 +258,29 @@ function StudySession({ code, deck, restart, review, title }: { code: string; de
 
   const complete = async () => {
     setPhase("done");
+    if (resumable) {
+      // Finished: finishLayerStudy writes card_index = card count; no position write may follow it.
+      finished.current = true;
+      const p = pos.current;
+      if (p.timer) { window.clearTimeout(p.timer); p.timer = 0; }
+      p.pending = null;
+      writeDeckExtras(state.userId, code, lang, null);
+    }
     if (review) {
       finishReview(deck.length, xp);
       setCompletion({ correct: firstPassCorrect, reviewed: deck.length, xp, passed: false });
       return;
     }
-    const r = await finishLayerStudy(code, { reviewed: deck.length, correct: firstPassCorrect, total: deck.length, xp, seconds: Math.round((Date.now() - started.current) / 1000), drills: drills.current });
-    setCompletion({ correct: firstPassCorrect, reviewed: deck.length, xp: r.xp, passed: r.passed });
+    // Resumed on another device: cards graded there count from the shared history (card_memory).
+    let correct = firstPassCorrect;
+    const ungraded = deck.filter((c) => !(c.id in firstPass));
+    if (ungraded.length && state.userId) {
+      const latest = new Map<string, boolean>();
+      for (const r of await db.loadCardMemory(state.userId)) if (!latest.has(r.card_id)) latest.set(r.card_id, r.is_mastered);
+      correct += ungraded.filter((c) => latest.get(c.id)).length;
+    }
+    const r = await finishLayerStudy(code, { reviewed: deck.length, correct, total: deck.length, xp, seconds: Math.round((Date.now() - started.current) / 1000), drills: drills.current });
+    setCompletion({ correct, reviewed: deck.length, xp: r.xp, passed: r.passed });
   };
 
   if (!layer && !review) return null;

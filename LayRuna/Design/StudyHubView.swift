@@ -811,14 +811,7 @@ struct CustomPhraseSheet: View {
     @State private var phraseInput: String = ""
     @State private var isTranslating: Bool = false
     @State private var errorMessage: String?
-    
-    private var baseLanguageName: String {
-        UserDefaults.standard.string(forKey: "baseLanguageName") ?? "English"
-    }
-    private var targetLanguageName: String {
-        UserDefaults.standard.string(forKey: "targetLanguageName") ?? "Spanish"
-    }
-    
+
     var body: some View {
         NavigationView {
             ZStack {
@@ -940,19 +933,18 @@ struct CustomPhraseSheet: View {
         isTranslating = true
         Task {
             do {
-                let translation = try await LayRunaAIService.shared.translate(
-                    text: text,
-                    from: baseLanguageName,
-                    to: targetLanguageName
-                )
+                // Flashcard translation on the server (`translate`): front = base, back = target.
+                // The input may be in either language; the server detects which.
+                let translation = try await AssistService.shared.translatePhrase(text)
                 await MainActor.run {
-                    CustomPhraseStore.shared.add(front: text, back: translation)
+                    CustomPhraseStore.shared.add(front: translation.front, back: translation.back)
                     phraseInput = ""
                     isTranslating = false
                 }
             } catch {
                 await MainActor.run {
-                    errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    print("⚠️ Custom phrase translation failed: \(error)")
+                    errorMessage = "common.error_occurred".localized
                     isTranslating = false
                 }
             }

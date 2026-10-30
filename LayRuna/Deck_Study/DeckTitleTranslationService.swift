@@ -50,7 +50,7 @@ final class DeckTitleTranslationService {
         
         // Start new translation
         let task = Task<String, Error> {
-            try await translateViaChatGPT(title, to: languageCode)
+            try await translateViaServer(title, to: languageCode)
         }
         
         pending[cacheKey] = task
@@ -104,7 +104,7 @@ final class DeckTitleTranslationService {
         
         // Translate remaining titles in batch
         do {
-            let batchTranslated = try await translateBatchViaChatGPT(titlesToTranslate, to: languageCode)
+            let batchTranslated = try await translateBatchViaServer(titlesToTranslate, to: languageCode)
             
             // Cache results
             if cache[languageCode] == nil {
@@ -129,90 +129,30 @@ final class DeckTitleTranslationService {
         return results
     }
     
-    // MARK: - ChatGPT Translation
+    // MARK: - Server Translation (`ai-tutor` edge function, `translate` with `texts`)
     
-    private func translateViaChatGPT(_ text: String, to languageCode: String) async throws -> String {
-        let languageName = languageNameFor(code: languageCode)
-        
-        let prompt = """
-        Translate this deck title from English to \(languageName).
-        Return ONLY the translated text, no quotes, no explanation.
-        
-        Title: \(text)
-        """
-        
-        let response = try await callChatGPT(prompt: prompt)
-        return response.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    
-    private func translateBatchViaChatGPT(_ titles: [String], to languageCode: String) async throws -> [String: String] {
-        let languageName = languageNameFor(code: languageCode)
-        
-        let numberedTitles = titles.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
-        
-        let prompt = """
-        Translate these deck titles from English to \(languageName).
-        Return ONLY the translations in the same numbered format, one per line.
-        
-        \(numberedTitles)
-        """
-        
-        let response = try await callChatGPT(prompt: prompt)
-        
-        // Parse numbered response
-        var results: [String: String] = [:]
-        let lines = response.components(separatedBy: .newlines)
-        
-        for (index, title) in titles.enumerated() {
-            if index < lines.count {
-                let line = lines[index]
-                // Remove number prefix like "1. "
-                let translated = line.replacingOccurrences(of: "^\(index + 1)\\. ", with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                results[title] = translated.isEmpty ? title : translated
-            } else {
-                results[title] = title
-            }
-        }
-        
-        return results
-    }
-    
-    private func callChatGPT(prompt: String) async throws -> String {
-        // Read API key from Info.plist
-        guard let apiKey = Optional(LayRunaConfig.openAIKey),
-              !apiKey.isEmpty else {
-            print("❌ OpenAI API key not found in Info.plist")
-            throw DeckTitleTranslationError.missingAPIKey
-        }
-        
-        let url = URL(string: "https://api.openai.com/v1/chat/completions")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let body: [String: Any] = [
-            "model": "gpt-4o-mini", // Cheaper model for simple translations
-            "messages": [
-                ["role": "user", "content": prompt]
-            ],
-            "temperature": 0.3,
-            "max_tokens": 100
-        ]
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        
-        let (data, _) = try await URLSession.shared.data(for: request)
-        
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        guard let choices = json?["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
+    private func translateViaServer(_ text: String, to languageCode: String) async throws -> String {
+        let translated = try await translateBatchViaServer([text], to: languageCode)
+        guard let value = translated[text], !value.isEmpty else {
             throw DeckTitleTranslationError.invalidResponse
         }
-        
-        return content
+        return value
+    }
+    
+    private func translateBatchViaServer(_ titles: [String], to languageCode: String) async throws -> [String: String] {
+        let languageName = languageNameFor(code: languageCode)
+        let translations = try await AssistService.shared.translate(
+            titles,
+            from: "English",
+            to: languageName,
+            kind: "deck_title"
+        )
+        var results: [String: String] = [:]
+        for (title, translated) in zip(titles, translations) {
+            let trimmed = translated.trimmingCharacters(in: .whitespacesAndNewlines)
+            results[title] = trimmed.isEmpty ? title : trimmed
+        }
+        return results
     }
     
     // MARK: - Disk Cache
@@ -257,15 +197,12 @@ final class DeckTitleTranslationService {
 // MARK: - Errors
 
 enum DeckTitleTranslationError: LocalizedError {
-    case missingAPIKey
     case invalidResponse
     
     var errorDescription: String? {
         switch self {
-        case .missingAPIKey:
-            return "OpenAI API key not found"
         case .invalidResponse:
-            return "Invalid response from OpenAI API"
+            return "Invalid translation response"
         }
     }
 }

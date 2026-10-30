@@ -6,6 +6,8 @@ export interface LayerStatus {
   locked: boolean; lockText?: string; unavailable?: boolean;
   lessonDone: boolean; deckPct: number; cafeDone: boolean;
   isNext?: boolean; pro?: boolean; subtitle?: string;
+  /** An open lesson / Café session: "Continue · Scene 2 of 3". */
+  resume?: string;
 }
 
 /**
@@ -25,9 +27,10 @@ export default function LayerRow({ s, onOpen }: { s: LayerStatus; onOpen: () => 
       <span className="layer-code" style={{ background: `${s.color}26`, color: "var(--text)" }}>{s.locked ? <Lock size={18} /> : s.code.toUpperCase()}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ fontWeight: 600, display: "block" }}>{s.name}</span>
-        {(s.isNext || s.pro) && (
+        {(s.isNext || s.pro || (s.resume && !disabled)) && (
           <span style={{ display: "flex", flexWrap: "wrap", gap: 4, margin: "3px 0 2px" }}>
-            {s.isNext && <span className="pill olive" style={{ padding: "1px 8px", fontSize: 12 }}>{t("web.pages.next")}</span>}
+            {s.resume && !disabled && <span className="pill olive" style={{ padding: "1px 8px", fontSize: 12 }}>{s.resume}</span>}
+            {s.isNext && !s.resume && <span className="pill olive" style={{ padding: "1px 8px", fontSize: 12 }}>{t("web.pages.next")}</span>}
             {s.pro && <span className="pill teal" style={{ padding: "1px 8px", fontSize: 12 }}>PRO</span>}
           </span>
         )}

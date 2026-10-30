@@ -1,0 +1,200 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; }
+  video { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; background: transparent; }
+</style>
+</head>
+<body>
+<!-- LayRuna live tutor (Anam). Audio passthrough only: LayRuna's tutor brain + ElevenLabs voice,
+     sent from Swift as 16 kHz mono PCM. No microphone, no Anam LLM. Revision: 2026-10-22a -->
+<video id="v" playsinline webkit-playsinline autoplay disablepictureinpicture disableremoteplayback></video>
+<script>
+  // Keep a handle on Anam's peer connection so we can read the tutor's live audio level
+  // (WebRTC stats only — nothing is added to the audio path).
+  window.__pcs = [];
+  (function () {
+    var O = window.RTCPeerConnection;
+    if (!O) return;
+    var W = function (a, b) { var pc = new O(a, b); window.__pcs.push(pc); return pc; };
+    W.prototype = O.prototype;
+    Object.setPrototypeOf(W, O);
+    window.RTCPeerConnection = W;
+  })();
+</script>
+<script>/*ANAM_SDK*/</script>
+<script>
+  var post = function (type, detail) {
+    try { window.webkit.messageHandlers.live.postMessage({ type: type, detail: String(detail == null ? '' : detail) }); } catch (e) {}
+  };
+  var client = null, input = null;
+  var video = document.getElementById('v');
+
+  // ---- When has the tutor actually finished speaking? ----
+  // Audio energy of the incoming tutor audio from WebRTC stats; -1 if the browser doesn't report it.
+  var lastEnergy = null;
+  async function tutorLevel() {
+    var pcs = window.__pcs || [];
+    for (var p = 0; p < pcs.length; p++) {
+      var pc = pcs[p];
+      try {
+        var recv = pc.getReceivers ? pc.getReceivers() : [];
+        for (var r = 0; r < recv.length; r++) {
+          var rc = recv[r];
+          if (!rc.track || rc.track.kind !== 'audio') continue;
+          if (rc.getSynchronizationSources) {
+            var ss = rc.getSynchronizationSources();
+            if (ss.length && typeof ss[0].audioLevel === 'number') return ss[0].audioLevel;
+          }
+          var stats = await rc.getStats();
+          var found = -1;
+          stats.forEach(function (st) {
+            if (st.type !== 'inbound-rtp') return;
+            if (typeof st.totalAudioEnergy === 'number' && typeof st.totalSamplesDuration === 'number') {
+              var now = st.totalSamplesDuration;
+              if (lastEnergy && now > lastEnergy.d) found = Math.sqrt((st.totalAudioEnergy - lastEnergy.e) / (now - lastEnergy.d));
+              else found = 0;
+              lastEnergy = { e: st.totalAudioEnergy, d: now };
+            } else if (typeof st.audioLevel === 'number') {
+              found = st.audioLevel;
+            }
+          });
+          if (found >= 0) return found;
+        }
+      } catch (e) {}
+    }
+    return -1;
+  }
+
+  var currentId = 0;
+  function watchSpeech(id, durMs) {
+    var t0 = Date.now(), heard = false, quietSince = 0, cap = durMs + 6000;
+    var done = function () { if (currentId === id) { currentId = 0; post('speechEnd', id); } };
+    var tick = async function () {
+      if (currentId !== id) return;
+      var now = Date.now();
+      var lvl = await tutorLevel();
+      if (lvl < 0) {
+        // No level reporting: Anam starts speaking ~1 s after the audio arrives.
+        if (now - t0 >= durMs + 1300) return done();
+      } else if (lvl > 0.012) {
+        heard = true; quietSince = 0;
+      } else if (heard) {
+        if (!quietSince) quietSince = now;
+        if (now - quietSince > 500 && now - t0 > durMs * 0.6) return done();
+      } else if (now - t0 >= durMs + 1500) {
+        // Levels reported but never above the threshold (e.g. always 0): fall back to timing.
+        return done();
+      }
+      if (now - t0 > cap) return done();
+      setTimeout(tick, 80);
+    };
+    tick();
+  }
+
+  // Swift → JS: play one utterance (base64 PCM s16le 16 kHz mono). Returns false if not ready.
+  // Posts {type:'speechEnd', detail:id} when the tutor has finished saying it.
+  window.layrunaPlay = function (b64, id, durMs) {
+    if (!input) return false;
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    for (var j = 0; j < bytes.length; j += 16000) input.sendAudioChunk(bytes.slice(j, j + 16000));
+    input.endSequence();
+    currentId = id;
+    watchSpeech(id, durMs);
+    return true;
+  };
+  window.layrunaInterrupt = function () {
+    currentId = 0;
+    try { if (client) client.interruptPersona(); if (input) input.endSequence(); } catch (e) {}
+  };
+  window.layrunaStop = function () {
+    var c = client; client = null; input = null;
+    if (c) c.stopStreaming().catch(function () {});
+  };
+
+  // ---- Is the picture really moving? ----
+  // requestVideoFrameCallback isn't reliable for live (WebRTC) video in iOS web views, so we also
+  // watch decoded-frame counts and the playback clock. Never detach the stream (that cuts the audio).
+  var rvfc = 0, liveSent = false, playingAt = 0;
+  var onFrame = function () { rvfc++; if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame); };
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
+  function decodedFrames() {
+    try { var q = video.getVideoPlaybackQuality && video.getVideoPlaybackQuality(); if (q) return q.totalVideoFrames; } catch (e) {}
+    return -1;
+  }
+  var lastProgress = { t: 0, f: 0, r: 0, at: Date.now() };
+  // The playback clock is the reliable signal: on device rvfc kept counting while the video sat
+  // paused at 0.8 s, and decoded-frame counts stay 0 for WebRTC.
+  function moving() {
+    var t = video.currentTime || 0, f = decodedFrames(), r = rvfc;
+    var moved = !video.paused && (t > lastProgress.t + 0.05 || (f > 0 && f > lastProgress.f));
+    if (moved) lastProgress = { t: t, f: f, r: r, at: Date.now() };
+    return Date.now() - lastProgress.at < 2000;
+  }
+  video.addEventListener('playing', function () { if (!playingAt) playingAt = Date.now(); });
+  var lastResume = 0;
+  function resume() {
+    var now = Date.now();
+    if (now - lastResume < 1000) return;
+    lastResume = now;
+    video.play().then(function () { post('frames', 'resumed after pause'); }).catch(function (e) { post('needsTap', e && e.message); });
+  }
+  video.addEventListener('pause', function () { if (liveSent && client) resume(); });
+
+  // A video that isn't paused but whose clock stopped (WebKit stops drawing a stream after the web
+  // view is moved to a new host — seen as a frozen face with her voice still going): re-attach the
+  // same stream to the element so it draws again. At most once every 4 s.
+  var lastKick = 0;
+  function reattach(why) {
+    var now = Date.now();
+    if (now - lastKick < 4000 || !video.srcObject) return;
+    lastKick = now;
+    var s = video.srcObject;
+    video.srcObject = null;
+    video.srcObject = s;
+    video.play().catch(function () {});
+    post('frames', 're-attached stream (' + why + ')');
+  }
+  // Swift → JS: the web view just moved to a new place on screen.
+  window.layrunaKick = function () {
+    if (!liveSent) return;
+    var t0 = video.currentTime || 0;
+    if (video.paused) resume();
+    setTimeout(function () { if ((video.currentTime || 0) <= t0 + 0.05) reattach('moved'); }, 1200);
+  };
+  setInterval(function () {
+    if (!video.srcObject) return;
+    var ok = moving();
+    if (!liveSent && playingAt && video.videoWidth > 0 && (ok || Date.now() - playingAt > 3000)) { liveSent = true; post('live'); }
+    // Paused (e.g. an audio-session interruption) or stuck: nudge it back to playing.
+    if (liveSent && video.paused) resume();
+    else if (liveSent && !ok) reattach('stalled');
+  }, 300);
+  setInterval(function () {
+    post('frames', 'rvfc ' + rvfc + ', decoded ' + decodedFrames() + ', t ' + (video.currentTime || 0).toFixed(1) + 's, ' +
+      video.videoWidth + 'x' + video.videoHeight + (video.paused ? ' paused' : '') + ', page ' + document.visibilityState);
+  }, 5000);
+
+  // If iOS still blocks autoplay, the first tap on the tutor starts the video (with sound).
+  var unlock = function () { if (video.paused) video.play().catch(function () {}); };
+  document.addEventListener('touchend', unlock, { passive: true });
+
+  (async function () {
+    try {
+      client = anam.createClient(__TOKEN__, { disableInputAudio: true });
+      client.addListener(anam.AnamEvent.CONNECTION_CLOSED, function () { post('closed'); });
+      await client.streamToVideoElement('v');
+      input = client.createAgentAudioInputStream({ encoding: 'pcm_s16le', sampleRate: 16000, channels: 1 });
+      post('ready');
+      if (video.paused) video.play().catch(function (e) { post('needsTap', e && e.message); });
+    } catch (e) {
+      post('error', (e && e.message) || e);
+    }
+  })();
+</script>
+</body>
+</html>

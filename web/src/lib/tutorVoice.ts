@@ -18,8 +18,8 @@ export function useTutorVoice() {
   useEffect(() => () => stopTutor(), []);
   return useCallback(
     async (text: string, lang: string, fast = false) =>
-      speakTutor(text, { lang, personalityId: state.tutorId, rate: state.speechRate, accessToken: await token(), fast }),
-    [state.tutorId, state.speechRate],
+      speakTutor(text, { lang, personalityId: state.tutorId, targetLocale: state.targetLang.tts, rate: state.speechRate, accessToken: await token(), fast }),
+    [state.tutorId, state.speechRate, state.targetLang.tts],
   );
 }
 

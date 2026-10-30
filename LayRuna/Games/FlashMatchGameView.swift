@@ -56,6 +56,7 @@ struct FlashMatchGameView: View {
         }
         .navigationTitle("nav.flash_match".localized)
         .navigationBarTitleDisplayMode(.inline)
+        .voiceUnavailableBanner()
         .toolbar {
             if viewModel.gameState == .playing {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -402,8 +403,7 @@ class FlashMatchViewModel: ObservableObject {
         
         // 🔊 Speak target-language words when flipped via ElevenLabs
         if card.isTarget {
-            let targetLang = String((UserDefaults.standard.string(forKey: "targetLanguageCode") ?? "es-ES").prefix(2))
-            Task { await TutorVoiceService.shared.speak(card.text, language: targetLang) }
+            Task { await TutorVoiceService.shared.speak(card.text) }
         }
         
         if flippedCards.count == 2 {

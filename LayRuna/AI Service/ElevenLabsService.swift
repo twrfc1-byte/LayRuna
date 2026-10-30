@@ -13,6 +13,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import Supabase
 
 // MARK: - Voice Models
 
@@ -80,10 +81,19 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var useElevenLabs: Bool
     private var consecutiveFailures: Int = 0
     private let maxConsecutiveFailures = 3
+    private var lastFailureAt: Date?
+    /// Only real server/network failures count, and the pause is temporary (60 s) — a few
+    /// hiccups must never leave the tutor on the robotic system voice for the whole session.
+    private var tooManyRecentFailures: Bool {
+        guard consecutiveFailures >= maxConsecutiveFailures, let last = lastFailureAt else { return false }
+        if Date().timeIntervalSince(last) > 60 { consecutiveFailures = 0; return false }
+        return true
+    }
     
     // Callbacks
     private var onCompleteCallback: (() -> Void)?
     private var playbackContinuation: CheckedContinuation<Bool, Never>?
+    private var playbackGeneration = 0
 
     /// While true, `audioPlayerDidFinishPlaying` skips `resetAudioSessionAfterPlayback()` so back-to-back lesson clips don't deactivate/reconfigure the session (avoids gaps/stutter).
     private var lessonPlaybackSkipsSessionReset = false
@@ -93,7 +103,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
     
     // 🔧 FIX: Improved retry configuration
-    private let maxRetries = 5  // Increased from 2 to 5
+    private let maxRetries = 2  // quick retry only — long backoffs meant long silences
     private let retryDelay: UInt64 = 500_000_000 // 0.5 seconds (base delay)
     
     // 🔧 FIX: Rate limiting to prevent API overload
@@ -144,7 +154,8 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         // ✅ Load API key from LayRunaConfig
         let key = LayRunaConfig.elevenLabsKey
         self.apiKey = key
-        self.useElevenLabs = !key.isEmpty
+        // Speech goes through the `elevenlabs-tts` edge function (server key), so it's always available.
+        self.useElevenLabs = true
         
         super.init()
         
@@ -248,6 +259,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     // MARK: - Audio Session
     
     private func configureAudioSession() {
+        if LiveAudioSession.isHeld { LiveAudioSession.ensurePlayAndRecord(); return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(
@@ -347,7 +359,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         print("   Text: \(text.prefix(50))...")
         print("   Language: \(language)")
         print("   Voice ID: \(voiceId)")
-        print("   Using ElevenLabs: \(useElevenLabs && consecutiveFailures < maxConsecutiveFailures)")
+        print("   Using ElevenLabs: \(useElevenLabs && !tooManyRecentFailures)")
         
         prepareForPlayback()
         
@@ -356,7 +368,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
             lastError = nil
         }
         
-        let shouldTryElevenLabs = useElevenLabs && consecutiveFailures < maxConsecutiveFailures && !voiceId.isEmpty
+        let shouldTryElevenLabs = useElevenLabs && !tooManyRecentFailures && !voiceId.isEmpty
         
         if shouldTryElevenLabs {
             let success = await speakWithElevenLabsRetry(text: text, voiceId: voiceId, language: language)
@@ -364,8 +376,8 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
                 await speakWithiOSTTS(text: text, language: language)
             }
         } else {
-            if consecutiveFailures >= maxConsecutiveFailures {
-                print("⚠️ ElevenLabs disabled due to \(consecutiveFailures) consecutive failures")
+            if tooManyRecentFailures {
+                print("⚠️ ElevenLabs paused for a minute after \(consecutiveFailures) server failures")
             }
             await speakWithiOSTTS(text: text, language: language)
         }
@@ -384,7 +396,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         prepareForPlayback()
         
         let voiceId = self.voiceId(for: UserSession.shared.activeTutor.id, language: "es")
-        let shouldTryElevenLabs = useElevenLabs && consecutiveFailures < maxConsecutiveFailures && !voiceId.isEmpty
+        let shouldTryElevenLabs = useElevenLabs && !tooManyRecentFailures && !voiceId.isEmpty
         
         if shouldTryElevenLabs {
             await speakWithElevenLabs(text: text, voiceId: voiceId, completion: onComplete)
@@ -493,6 +505,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
             // Failed - increment failure counter
             await MainActor.run {
                 consecutiveFailures += 1
+                lastFailureAt = Date()
             }
             
             // Last attempt? Give up
@@ -518,56 +531,80 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     
     // MARK: - Tutor Lesson Mode (fast fetch + preloaded playback)
     
-    /// Lesson TTS: tries low-latency turbo first, then multilingual v2 if the account/voice rejects turbo.
+    /// Lesson TTS via the shared `elevenlabs-tts` edge function — the same request the web app makes,
+    /// so voice, model and speed match exactly and no ElevenLabs key lives in the app.
+    /// While the live tutor is on screen the server returns 16 kHz PCM (Anam's format) directly,
+    /// so the phone doesn't decode/resample anything.
     func fetchSpeechAudioDataFast(text: String, voiceId: String, timeoutSeconds: TimeInterval = 4) async -> Data? {
-        guard !apiKey.isEmpty, !voiceId.isEmpty, !text.isEmpty else { return nil }
-        print("🔊 ElevenLabs fast TTS request: voiceId=\(voiceId) chars=\(text.count)")
-        if let data = await requestLessonSpeechAudio(text: text, voiceId: voiceId, modelId: "eleven_turbo_v2_5", timeoutSeconds: timeoutSeconds) {
+        guard !text.isEmpty else { return nil }
+        let pcm = await MainActor.run { LiveTutorController.shared.wantsPCM }
+        let timeout = max(timeoutSeconds, 12)
+        // Short single phrases use the fast model; longer explanations mix the learner's language with
+        // target phrases, and only the quality multilingual model switches languages naturally.
+        let fast = text.count <= 80
+        if fast, let data = await serverSpeech(text: text, voiceId: voiceId, fast: true, pcm: pcm, timeoutSeconds: timeout) {
             return data
         }
-        print("⚠️ ElevenLabs turbo failed; retrying multilingual model")
-        return await requestLessonSpeechAudio(text: text, voiceId: voiceId, modelId: "eleven_multilingual_v2", timeoutSeconds: timeoutSeconds)
+        if fast { print("⚠️ TTS (fast) failed; retrying quality model") }
+        return await serverSpeech(text: text, voiceId: voiceId, fast: false, pcm: pcm, timeoutSeconds: timeout)
     }
-    
-    private func requestLessonSpeechAudio(text: String, voiceId: String, modelId: String, timeoutSeconds: TimeInterval) async -> Data? {
-        let urlString = "https://api.elevenlabs.io/v1/text-to-speech/\(voiceId)"
-        guard let url = URL(string: urlString) else { return nil }
-        var request = URLRequest(url: url)
+
+    /// POST /functions/v1/elevenlabs-tts (signed-in user). Returns MP3, or raw PCM s16le 16 kHz when `pcm`.
+    private func serverSpeech(text: String, voiceId: String, fast: Bool, pcm: Bool, timeoutSeconds: TimeInterval) async -> Data? {
+        guard let access = try? await LayRunaSupabaseService.shared.client.auth.session.accessToken else { return nil }
+        let url = LayRunaConfig.supabaseURL.appendingPathComponent("functions/v1/elevenlabs-tts")
+        var request = URLRequest(url: url, timeoutInterval: timeoutSeconds)
         request.httpMethod = "POST"
-        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.addValue(apiKey, forHTTPHeaderField: "xi-api-key")
-        request.timeoutInterval = timeoutSeconds
-        let body: [String: Any] = [
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+        request.setValue(LayRunaConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        var body: [String: Any] = [
             "text": text,
-            "model_id": modelId,
-            "voice_settings": [
-                "stability": 0.5,
-                "similarity_boost": 0.75,
-                "style": 0.0,
-                "use_speaker_boost": true,
-                "speed": elevenLabsSpeedFromUserSetting()
-            ] as [String: Any]
+            "voiceId": voiceId,
+            "personalityId": UserSession.shared.activeTutor.id,
+            // Locale being learned: the server picks the tutor's native voice for that dialect.
+            "targetLocale": UserSession.shared.targetLanguage.code,
+            "speed": elevenLabsSpeedFromUserSetting(),
         ]
+        if fast { body["model"] = "fast" }
+        if pcm { body["format"] = "pcm16" }
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                return nil
-            }
-            guard (200..<300).contains(http.statusCode),
-                  data.count > 50 else {
-                print("⚠️ ElevenLabs request failed: model=\(modelId) status=\(http.statusCode) bytes=\(data.count)")
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
+            guard (200..<300).contains(status), type.hasPrefix("audio/"), data.count > 256 else {
+                print("⚠️ elevenlabs-tts failed: status=\(status) type=\(type) bytes=\(data.count)")
                 return nil
             }
             return data
         } catch {
-            await MainActor.run {
-                self.lastError = error.localizedDescription
-            }
+            await MainActor.run { self.lastError = error.localizedDescription }
             return nil
         }
     }
-    
+
+    /// Raw PCM from the server has no container header (MP3 starts with ID3/frame sync, WAV with RIFF).
+    nonisolated static func isRawPCM(_ data: Data) -> Bool {
+        guard data.count >= 4 else { return false }
+        let b = [UInt8](data.prefix(4))
+        if b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33 { return false }      // "ID3"
+        if b[0] == 0xFF && (b[1] & 0xE0) == 0xE0 { return false }             // MP3 frame
+        if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 { return false } // "RIFF"
+        return true
+    }
+
+    /// Wraps 16 kHz mono s16le PCM in a WAV header so AVAudioPlayer can play it locally.
+    nonisolated static func wav(fromPCM16k pcm: Data) -> Data {
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append("RIFF".data(using: .ascii)!); u32(UInt32(36 + pcm.count)); d.append("WAVE".data(using: .ascii)!)
+        d.append("fmt ".data(using: .ascii)!); u32(16); u16(1); u16(1); u32(16_000); u32(32_000); u16(2); u16(16)
+        d.append("data".data(using: .ascii)!); u32(UInt32(pcm.count)); d.append(pcm)
+        return d
+    }
+
     /// Play audio from `fetchSpeechAudioDataFast`. Returns whether playback completed successfully.
     func playPreloadedLessonAudio(_ data: Data) async -> Bool {
         prepareForPlayback()
@@ -582,87 +619,26 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     
     /// 🔧 FIX: Single API request with validation
     private func speakWithElevenLabsOnce(text: String, voiceId: String) async -> Bool {
-        guard !text.isEmpty, !apiKey.isEmpty else { return false }
+        guard !text.isEmpty else { return false }
         
         // 🔧 FIX: Validate audio session BEFORE making request
-        do {
-            let session = AVAudioSession.sharedInstance()
-            guard session.category == .playback || session.category == .playAndRecord else {
-                print("⚠️ Audio session not configured for playback (category: \(session.category))")
-                return false
-            }
-        } catch {
-            print("⚠️ Audio session check failed: \(error)")
-            return false
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback && session.category != .playAndRecord {
+            // Fix the session instead of counting this as a voice failure.
+            configureAudioSession()
         }
         
-        let urlString = "https://api.elevenlabs.io/v1/text-to-speech/\(voiceId)"
-        guard let url = URL(string: urlString) else {
-            print("❌ Invalid ElevenLabs URL")
-            return false
+        let pcm = await MainActor.run { LiveTutorController.shared.wantsPCM }
+        // Same model rule as VoiceService everywhere else: fast for short phrases, quality for explanations.
+        guard let data = await serverSpeech(text: text, voiceId: voiceId, fast: text.count <= 80, pcm: pcm, timeoutSeconds: 15) else {
+            return false   // a real server/network failure
         }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.addValue(apiKey, forHTTPHeaderField: "xi-api-key")
-        request.timeoutInterval = 15  // 🔧 Increased from 10 to 15 seconds
-        
-        let body: [String: Any] = [
-            "text": text,
-            "model_id": "eleven_multilingual_v2",
-            "voice_settings": [
-                "stability": 0.5,
-                "similarity_boost": 0.75,
-                "style": 0.0,
-                "use_speaker_boost": true,
-                "speed": elevenLabsSpeedFromUserSetting()
-            ]
-        ]
-        
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            
-            guard let httpResponse = response as? HTTPURLResponse else {
-                print("❌ No HTTP response")
-                return false
-            }
-            
-            guard (200..<300).contains(httpResponse.statusCode) else {
-                print("❌ ElevenLabs API error: \(httpResponse.statusCode)")
-                if let errorText = String(data: data, encoding: .utf8) {
-                    print("❌ Error body: \(errorText)")
-                    await MainActor.run {
-                        lastError = "API error \(httpResponse.statusCode)"
-                    }
-                }
-                return false
-            }
-            
-            // 🔧 FIX: Validate audio data before playing
-            guard data.count > 0 else {
-                print("❌ Empty audio data received")
-                return false
-            }
-            
-            print("✅ ElevenLabs audio received: \(data.count) bytes")
-            return await playAudioData(data)
-            
-        } catch let error as URLError {
-            // Network errors - worth retrying
-            print("❌ Network error: \(error.localizedDescription)")
-            await MainActor.run {
-                lastError = "Network error: \(error.localizedDescription)"
-            }
-            return false
-        } catch {
-            print("❌ ElevenLabs request failed: \(error)")
-            await MainActor.run {
-                lastError = error.localizedDescription
-            }
-            return false
-        }
+        print("✅ Tutor audio received: \(data.count) bytes")
+        // The voice request worked. Whether playback then ran to the end (the learner may tap
+        // the mic, or the screen may close) is NOT a voice failure — never retry or fall back for it.
+        let played = await playAudioData(data)
+        if !played { print("ℹ️ Tutor audio interrupted before the end") }
+        return true
     }
     
     private func speakWithElevenLabs(text: String, voiceId: String, completion: (() -> Void)? = nil) async {
@@ -685,64 +661,27 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     
     // MARK: - Audio Playback
     
-    private func playAudioData(_ data: Data) async -> Bool {
-        await MainActor.run {
-            if let existingContinuation = self.playbackContinuation {
-                print("⚠️ Cancelling previous playback to start new one")
-                self.playbackContinuation = nil
-                self.audioPlayer?.stop()
-                existingContinuation.resume(returning: false)
-            }
+    private func playAudioData(_ input: Data) async -> Bool {
+        // Premium live tutor on screen: the face speaks this clip (same voice), no local playback.
+        if Self.isRawPCM(input) {
+            if await LiveTutorController.shared.speak(pcm16k: input) { return true }
+        } else if await LiveTutorController.shared.speak(mp3: input) {
+            return true
         }
-        
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else {
-                    continuation.resume(returning: false)
-                    return
-                }
-                
-                do {
-                    self.audioPlayer?.stop()
-                    let audioData = data
-                    self.audioPlayer = try AVAudioPlayer(data: audioData)
-                    self.audioPlayer?.delegate = self
-                    guard self.audioPlayer?.prepareToPlay() == true else {
-                        print("❌ Audio player prepareToPlay() failed")
-                        continuation.resume(returning: false)
-                        return
-                    }
-                    
-                    // Ensure session is active for playback right before play() (avoids "failed to start" after recording/interruptions)
-                    do {
-                        let session = AVAudioSession.sharedInstance()
-                        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: self.playAndRecordSessionOptions())
-                        try session.setActive(true)
-                    } catch {
-                        print("⚠️ Audio session activate before play failed: \(error)")
-                    }
-                    self.prepareForPlayback()
-                    
-                    if self.audioPlayer?.play() == true {
-                        self.playbackContinuation = continuation
-                    } else {
-                        // One retry after forcing session active (common when switching from record to play)
-                        do {
-                            try AVAudioSession.sharedInstance().setActive(true)
-                            if self.audioPlayer?.play() == true {
-                                self.playbackContinuation = continuation
-                                return
-                            }
-                        } catch { }
-                        print("❌ Audio player failed to start (session category: \(AVAudioSession.sharedInstance().category.rawValue))")
-                        continuation.resume(returning: false)
-                    }
-                } catch {
-                    print("❌ Failed to create audio player: \(error)")
-                    continuation.resume(returning: false)
-                }
-            }
+        // Everything else plays through the app-wide AudioEngine (the one owner of the audio session).
+        await MainActor.run { isSpeaking = true }
+        playbackGeneration += 1
+        let mine = playbackGeneration
+        do {
+            try await AudioEngine.shared.play(input)
+        } catch {
+            print("⚠️ Tutor audio playback failed: \(error.localizedDescription)")
+            await MainActor.run { if mine == self.playbackGeneration { self.isSpeaking = false } }
+            return false
         }
+        let finished = mine == playbackGeneration
+        await MainActor.run { if finished { self.isSpeaking = false } }
+        return finished
     }
     
     // MARK: - AVAudioPlayerDelegate
@@ -786,6 +725,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
     
     private func resetAudioSessionAfterPlayback() {
+        if LiveAudioSession.isHeld { return }   // never deactivate under the live tutor
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let session = AVAudioSession.sharedInstance()
@@ -807,6 +747,8 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     // MARK: - Control Methods
     
     func stop() {
+        playbackGeneration += 1
+        Task { @MainActor in AudioEngine.shared.stopPlayback() }
         if let continuation = playbackContinuation {
             playbackContinuation = nil
             continuation.resume(returning: false)
@@ -822,6 +764,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
         tts.stop()
         isSpeaking = false
         onCompleteCallback = nil
+        Task { @MainActor in LiveTutorController.shared.interrupt() }
     }
     
     func resetFailureCounter() {
@@ -830,7 +773,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
     
     func setElevenLabsEnabled(_ enabled: Bool) {
-        useElevenLabs = enabled && !apiKey.isEmpty
+        useElevenLabs = enabled
         if enabled {
             consecutiveFailures = 0
         }
@@ -838,7 +781,7 @@ final class ElevenLabsService: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
     
     var isElevenLabsAvailable: Bool {
-        return useElevenLabs && consecutiveFailures < maxConsecutiveFailures
+        return useElevenLabs && !tooManyRecentFailures
     }
     
     /// Refresh voices from API (call if voices change in the ElevenLabs dashboard)

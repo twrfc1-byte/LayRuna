@@ -20,7 +20,7 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 		<key>UIImageName</key>
-		<string>LayRunaLogoFull</string>
+		<string>LayRunaLogoLight</string>
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>

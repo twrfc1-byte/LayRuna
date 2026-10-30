@@ -4,7 +4,6 @@
 // Supports: Listening, Vocabulary, Grammar, Reading, Speaking
 
 import SwiftUI
-import AVFoundation
 import Combine
 
 // MARK: - Assessment Container
@@ -98,6 +97,9 @@ struct LayRunaAssessmentContainer: View {
         .onAppear {
             viewModel.prepare()
         }
+        .onDisappear {
+            viewModel.stopAudio()
+        }
         .id(localization.languageChangeID)  // ✅ Force re-render when strings change
     }
 }
@@ -119,6 +121,8 @@ class AssessmentViewModel: ObservableObject {
     // Audio for listening questions
     @Published var isPlayingAudio = false
     @Published var hasPlayedAudio = false
+    /// Short message when the voice or speech service fails ("Connection lost — try again").
+    @Published var voiceMessage: String?
     
     // Final results
     @Published var finalLevelCode: String?
@@ -132,9 +136,6 @@ class AssessmentViewModel: ObservableObject {
     @AppStorage("targetLanguageName") var targetLanguageName: String = "Spanish"
     @AppStorage("targetLanguageCode") private var targetLanguageCode: String = "es-ES"
     @AppStorage("placementLevelCode") var placementLevelCode: String = "L0"
-    
-    // Services
-    private let whisperService = WhisperSpeechService.shared
     
     // Questions - fixed 9-question staircase (3 L2 + 2 L3 + 2 L4 + 2 L5)
     @Published var questions: [AssessmentQuestion] = []
@@ -181,12 +182,6 @@ class AssessmentViewModel: ObservableObject {
                 self.isLoadingQuestions = false
                 print("✅ Staircase ready: \(list.count) questions")
             }
-            
-            if #available(iOS 17.0, *) {
-                _ = await AVAudioApplication.requestRecordPermission()
-            } else {
-                AVAudioSession.sharedInstance().requestRecordPermission { _ in }
-            }
         }
     }
     
@@ -197,83 +192,88 @@ class AssessmentViewModel: ObservableObject {
         answers[question.id] = answerId
     }
     
-    /// Play audio for listening questions using ElevenLabs TTS
+    /// Play audio for listening questions in the tutor's voice (VoiceService)
     func playAudio() {
         guard let question = currentQuestion,
               let audioText = question.audioText else { return }
         
         isPlayingAudio = true
         hasPlayedAudio = true
-        
-        let langCode = String(targetLanguageCode.prefix(2))
+        voiceMessage = nil
         
         Task {
             do {
-                await ElevenLabsService.shared.speak(audioText, language: langCode)
-                await MainActor.run {
-                    self.isPlayingAudio = false
-                }
+                try await VoiceService.shared.speak(audioText, kind: .phrase)
             } catch {
-                print("❌ ElevenLabs TTS error: \(error)")
-                await MainActor.run {
-                    self.isPlayingAudio = false
+                print("❌ VoiceService error: \(error)")
+                voiceMessage = LearnerTurn.message(for: error)
+            }
+            isPlayingAudio = false
+        }
+    }
+    
+    /// Opens the mic for one hands-free turn (AudioEngine asks for permission itself). The turn ends
+    /// on silence or on tap; then SpeechService recognises it in the target language.
+    func startRecording() {
+        guard !isProcessing, !isRecording, let question = currentQuestion else { return }
+        VoiceService.shared.stop()
+        isRecording = true
+        recordingComplete = false
+        voiceMessage = nil
+        
+        Task {
+            let utterance: Utterance
+            do {
+                utterance = try await LearnerTurn.shared.listen()
+            } catch {
+                isRecording = false
+                if !(error is CancellationError) { voiceMessage = LearnerTurn.message(for: error) }
+                return
+            }
+            isRecording = false
+            isProcessing = true
+            defer { isProcessing = false }
+            
+            let expected = question.prompt ?? question.audioText ?? ""
+            let langCode = String(targetLanguageCode.prefix(2))
+            do {
+                // The sentence is the pronunciation reference only — it never primes recognition.
+                let result = try await SpeechService.shared.recognize(utterance, locale: targetLanguageCode,
+                                                                      reference: expected.isEmpty ? nil : expected)
+                let recognizedText = result.text
+                let assessed = result.pronunciation.map { min(max($0.overall / 100, 0), 1) }
+                var score = recognizedText.isEmpty ? 0.0 : (assessed ?? 1.0)
+                if !expected.isEmpty, let evaluation = await LayRunaAIService.shared.evaluateSpeaking(expectedPhrase: expected, transcript: recognizedText, languageCode: langCode) {
+                    score = (evaluation.wordAccuracy * 0.6 + (assessed ?? evaluation.pronunciationScore) * 0.4)
                 }
+                speakingResults[question.id] = SpeakingResult(
+                    recognizedText: recognizedText,
+                    score: score
+                )
+                recordingComplete = true
+            } catch {
+                // Didn't catch it / connection lost: say so and let them record again.
+                voiceMessage = LearnerTurn.message(for: error)
             }
         }
     }
     
-    func startRecording() {
-        guard !isProcessing else { return }
-        
-        do {
-            try whisperService.startRecording()
-            isRecording = true
-            recordingComplete = false
-        } catch {
-            print("Failed to start recording: \(error)")
-        }
-    }
-    
+    /// Tap while recording: end the turn now.
     func stopRecording() {
         guard isRecording else { return }
-        
+        LearnerTurn.shared.end()
+    }
+    
+    /// Screen closed or question changed: close the mic and stop the voice.
+    func stopAudio() {
+        LearnerTurn.shared.cancel()
+        VoiceService.shared.stop()
         isRecording = false
-        isProcessing = true
-        whisperService.stopRecording()
-        
-        Task {
-            do {
-                let langCode = String(targetLanguageCode.prefix(2))
-                let recognizedText = try await whisperService.transcribe(language: langCode)
-                
-                guard let question = await MainActor.run(body: { self.currentQuestion }) else {
-                    await MainActor.run { self.isProcessing = false; self.recordingComplete = true }
-                    return
-                }
-                let expected = question.prompt ?? question.audioText ?? ""
-                var score = recognizedText.isEmpty ? 0.0 : 1.0
-                if !expected.isEmpty, let evaluation = await LayRunaAIService.shared.evaluateSpeaking(expectedPhrase: expected, transcript: recognizedText, languageCode: langCode) {
-                    score = (evaluation.wordAccuracy * 0.6 + evaluation.pronunciationScore * 0.4)
-                }
-                
-                await MainActor.run {
-                    self.speakingResults[question.id] = SpeakingResult(
-                        recognizedText: recognizedText,
-                        score: score
-                    )
-                    self.recordingComplete = true
-                    self.isProcessing = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.isProcessing = false
-                    self.recordingComplete = true
-                }
-            }
-        }
     }
     
     func nextQuestion() {
+        stopAudio()
+        voiceMessage = nil
         if currentQuestionIndex < questions.count - 1 {
             currentQuestionIndex += 1
             hasPlayedAudio = false
@@ -366,9 +366,9 @@ class AssessmentViewModel: ObservableObject {
     }
     
     /// Optional: use AI to refine placement level and get a short reason. Updates finalLevelCode and placementReason.
+    /// Runs on the `ai-tutor` edge function (`refine_placement`).
     func refineLevelWithAI() async {
-        let current = finalLevelCode ?? "L0"
-        var summary = "Total: \(finalScore)/\(questions.count) correct. "
+        let current = finalLevelCode ?? "L1"
         var easyC = 0, easyT = 0, medC = 0, medT = 0, hardC = 0, hardT = 0
         for (i, q) in questions.enumerated() {
             let correct = i < questionResults.count && questionResults[i].isCorrect
@@ -379,11 +379,20 @@ class AssessmentViewModel: ObservableObject {
             case .none: break
             }
         }
-        if easyT > 0 { summary += "Easy: \(easyC)/\(easyT). " }
-        if medT > 0 { summary += "Medium: \(medC)/\(medT). " }
-        if hardT > 0 { summary += "Hard: \(hardC)/\(hardT). " }
-        summary += "Suggested level: \(current)."
-        guard let refined = await LayRunaAIService.shared.refinePlacementLevel(resultsSummary: summary, currentLevel: current) else { return }
+        let results = AssistPlacementResults(
+            correct: finalScore,
+            total: questions.count,
+            easy: easyT > 0 ? AssistScore(correct: easyC, total: easyT) : nil,
+            medium: medT > 0 ? AssistScore(correct: medC, total: medT) : nil,
+            hard: hardT > 0 ? AssistScore(correct: hardC, total: hardT) : nil
+        )
+        let refined: AssistPlacement
+        do {
+            refined = try await AssistService.shared.refinePlacement(currentLevel: current, results: results)
+        } catch {
+            print("⚠️ AI placement refinement failed: \(error)")
+            return
+        }
         await MainActor.run {
             finalLevelCode = refined.level
             placementLevelCode = refined.level
@@ -1441,6 +1450,12 @@ struct AssessmentQuestionView: View {
             }
             .disabled(viewModel.isPlayingAudio)
             
+            if let message = viewModel.voiceMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(LayRunaTheme.Gold.textSecondary)
+            }
+            
             // Options
             if let options = question.options {
                 VStack(spacing: 12) {
@@ -1586,6 +1601,12 @@ struct AssessmentQuestionView: View {
             if viewModel.isProcessing {
                 ProgressView()
                     .tint(LayRunaTheme.Gold.primary)
+            }
+            
+            if let message = viewModel.voiceMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(LayRunaTheme.Gold.textSecondary)
             }
             
             // Show result if available

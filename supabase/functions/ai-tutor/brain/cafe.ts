@@ -20,6 +20,18 @@ const PERSONAS: Record<TutorId, string> = {
 
 const NO_SPACE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 
+/** True when `reply` repeats most of the learner's line (4+ words, ≥ 75% of them in order-free overlap
+ *  and the reply's first sentence being mostly their words). */
+function echoes(reply: string, learner: string): boolean {
+  const lk = groundKey(learner), rk = groundKey(reply.split(/[.!?¿¡。！？]/).find((x) => x.trim()) ?? reply);
+  if (!lk || !rk) return false;
+  if (NO_SPACE.test(lk)) return lk.length >= 6 && rk.includes(lk);
+  const lw = lk.split(" ").filter(Boolean), rw = new Set(rk.split(" ").filter(Boolean));
+  if (lw.length < 4) return false;
+  const overlap = lw.filter((w) => rw.has(w)).length / lw.length;
+  return overlap >= 0.75 && rw.size <= lw.length + 4;
+}
+
 export async function handleCafeTurn(body: Record<string, unknown>, auth: Auth): Promise<Response> {
   const s = parseShared(body, { cardsRequired: true });
   const sc = getScenario(s.layerCode) ?? fallbackScenario(s.layerCode);
@@ -57,6 +69,34 @@ export async function handleCafeTurn(body: Record<string, unknown>, auth: Auth):
   };
   const otherIds = s.cards.map((c) => c.id).filter((id) => !stageCardIds.includes(id) && !nextCardIds.includes(id));
 
+  // Key phrases (Café completion, end-game spec #19): the phrases each stage of the scene needs —
+  // up to 3 per stage, max 15 — and which ones the learner has said so far. Clients send back the
+  // ids already said (`keySaid`) because only the last messages are sent each turn.
+  const keyIds: string[] = [];
+  for (const st of sc.stages) {
+    for (const id of cardsFor(st.id, st.phraseHints ?? []).slice(0, 3)) if (!keyIds.includes(id) && keyIds.length < 15) keyIds.push(id);
+  }
+  const said = new Set(strArray(body.keySaid, 40, 80).filter((id) => keyIds.includes(id)));
+  const learnerKeys = messages.filter((m) => m.role === "user").map((m) => groundKey(m.content)).filter(Boolean);
+  const words = (k: string) => (NO_SPACE.test(k) ? Array.from(k) : k.split(" ")).filter(Boolean);
+  for (const id of keyIds) {
+    if (said.has(id)) continue;
+    const hit = idx.altsOf(id).some((a) => learnerKeys.some((lk) => {
+      if (!a.key) return false;
+      if (NO_SPACE.test(lk) ? lk.includes(a.key) : ` ${lk} `.includes(` ${a.key} `)) return true;
+      // Longer phrases: most of the phrase's words, in any order (small slips allowed).
+      const aw = words(a.key);
+      if (aw.length < 3) return false;
+      const lw = new Set(words(lk));
+      return aw.filter((w) => lw.has(w)).length / aw.length >= 0.8;
+    }));
+    if (hit) said.add(id);
+  }
+  const keyPhrases = keyIds.map((id) => {
+    const c = idx.card(id)!;
+    return { cardId: id, target: idx.primary(id)?.text ?? c.back, base: c.front, said: said.has(id) };
+  });
+
   const B = s.baseLanguageName, T = s.targetLanguageName, place = placeLine(s.region, s.targetLang);
   const wroteBase = !opening && !!lastUser && wrongScript(lastUser, s.targetLang, s.baseLang);
   const system = `You are ${s.tutor.name}, ${PERSONAS[s.tutor.id]}. You run an immersive role-play in ${T} (${s.region} variety) for a learner whose base language is ${B}.
@@ -73,15 +113,16 @@ LEARNER PROFILE:
 ${learnerSummary(profile, mem, s.targetLang)}
 ${wroteBase ? `NOTE: the learner's last message is in ${B}, not ${T} — they may be stuck.\n` : ""}
 RULES:
-- "reply": ONLY ${T}, in character. Keep the scene moving towards the stage goal; ask one thing at a time so the learner has something to answer. Encourage the learner to use the phrases above (and ones they haven't used yet).
-- If the learner made a mistake, recast the correct form naturally inside your reply (no lecturing in character).
+- "reply": ONLY ${T}, in character, sounding like a real person from ${place} in this role: natural everyday speech with the local words and expressions people there actually use (colloquial where the role is casual, e.g. a bartender or a friend; polite where it is formal). Keep it understandable for the learner's level — at low immersion prefer clear standard forms with at most one local expression. Keep the scene moving towards the stage goal; ask one thing at a time so the learner has something to answer. Encourage the learner to use the phrases above (and ones they haven't used yet).
+- Never repeat, quote or paraphrase the learner's line back to them — answer it the way the character really would (react, then move the scene on). The only exception: if they made a mistake, weave the corrected fragment (a few words, not their whole line) naturally into your reply (no lecturing in character).
 - "translation": the reply in ${B}.
-- "corrections": 0–2 REAL mistakes from the learner's LAST message only: {"wrong","right","tip"} with "tip" in ${B}. "wrong" MUST be copied exactly from the learner's message (the words that are wrong); never flag words the learner used correctly. Ignore missing accents, punctuation and capitalisation. Empty array if none.
+- "corrections": 0–2 REAL mistakes from the learner's LAST message only: {"wrong","right","tip"} with "tip" in ${B}. "wrong" MUST be copied exactly from the learner's message (the words that are wrong); never flag words the learner used correctly. Ignore missing accents, punctuation and capitalisation. Colloquial, regional or slang forms that natives in ${place} really use are CORRECT — never "correct" them into textbook ${T}; only flag them if they are wrong for the situation (e.g. far too familiar with a stranger), and then say why in the tip. Empty array if none.
 - "coachTip": in ${B}, out of character, ONLY when the learner seems stuck (about two turns without progress, says they don't understand, or writes in ${B}) or repeats the same mistake. Give a concrete hint (which phrase to use). Otherwise null.
 - "stageComplete": true when the learner has accomplished the current stage goal in ${T} (be fair to beginners: short or imperfect but understandable ${T} counts). Never true for an opening line.
 - When stageComplete is true${next ? ", your reply briefly closes this moment and opens the NEXT stage's scene in the next role (switch character if needed)" : ", your reply is a warm in-character wrap-up that ends the scene"}.
-- "suggestions": 2–3 short ${T} lines the learner could say next, preferring the listed phrases. The learner's gender is unknown: in reply and suggestions avoid forms that mark the learner's gender (e.g. prefer "Mucho gusto" over "Encantado/Encantada").
-${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in role for the current stage (e.g. answer the phone, greet the customer) and invite the learner to act.\n` : ""}Respond with JSON only: {"reply":string,"translation":string,"corrections":[{"wrong":string,"right":string,"tip":string}],"coachTip":string|null,"suggestions":[string],"stageComplete":boolean}`;
+- "suggestions": 2–3 short ${T} lines the learner could say next, preferring the listed phrases; one may be the casual way a local would say it, if it fits the scene.
+- "localTip": null, or (at most every few turns, when it really helps) ONE short ${B} sentence teaching how people in ${place} would naturally say what the learner just said or is trying to say — e.g. a common local expression or everyday slang, with when it's OK to use it. Only widely used, current, non-vulgar expressions; never invent. Not a correction: the learner wasn't wrong. The learner's gender is unknown: in reply and suggestions avoid forms that mark the learner's gender (e.g. prefer "Mucho gusto" over "Encantado/Encantada").
+${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in role for the current stage (e.g. answer the phone, greet the customer) and invite the learner to act.\n` : ""}Respond with JSON only: {"reply":string,"translation":string,"corrections":[{"wrong":string,"right":string,"tip":string}],"coachTip":string|null,"suggestions":[string],"localTip":string|null,"stageComplete":boolean}`;
 
   const convo: ChatMsg[] = opening ? [{ role: "user", content: "(Start the scene now.)" }] : messages;
   let out = await chatJSON(system, convo, { model: "gpt-4o-mini", temperature: 0.7, maxTokens: 500, tag: "cafe" });
@@ -91,6 +132,13 @@ ${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in
     reply = str(out.reply, 800);
   }
   if (!reply) throw new HttpError(502, "AI reply missing");
+  // The tutor must answer the learner, not parrot them (tested: "Quiero una mesa para dos" →
+  // "¿Quieres una mesa para dos? …"). One retry when the reply echoes most of their line.
+  if (!opening && echoes(reply, lastUser)) {
+    const again = await chatJSON(system + `\nIMPORTANT: your last draft repeated the learner's words. Do NOT repeat them; reply to what they said and move the scene on.`, convo, { model: "gpt-4o-mini", temperature: 0.8, maxTokens: 500, tag: "cafe-echo" }).catch(() => null);
+    const r2 = again ? str(again.reply, 800) : "";
+    if (r2 && !wrongScript(r2, s.targetLang, s.baseLang) && !echoes(r2, lastUser)) { out = again!; reply = r2; }
+  }
 
   let translation = str(out.translation, 800);
   const corrections = (Array.isArray(out.corrections) ? out.corrections : []).filter(isObj)
@@ -104,6 +152,7 @@ ${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in
     })
     .slice(0, 2);
   let coachTip: string | null = str(out.coachTip, 400) || null;
+  let localTip: string | null = opening ? null : (str(out.localTip, 300) || null);
 
   const suggestions: string[] = [];
   for (const x of Array.isArray(out.suggestions) ? out.suggestions : []) {
@@ -128,6 +177,7 @@ ${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in
   const refs: TextRef[] = [
     { get: () => translation, set: (v) => { translation = v; } },
     { get: () => coachTip ?? "", set: (v) => { coachTip = v; } },
+    { get: () => localTip ?? "", set: (v) => { localTip = v; } },
     ...corrections.map((c) => ({ get: () => c.tip, set: (v: string) => { c.tip = v; } })),
   ];
   await repairBaseLanguage(refs, s);
@@ -137,10 +187,13 @@ ${opening ? `- OPENING: there are no messages yet. Speak first: set the scene in
     translation,
     corrections,
     coachTip,
+    localTip,
     suggestions,
     stageComplete,
     nextStageIndex,
     sceneOver,
     stageTitle: l10n(sc.stages[nextStageIndex].title, s.uiLang),
+    keyPhrases,
+    keySaid: [...said],
   });
 }

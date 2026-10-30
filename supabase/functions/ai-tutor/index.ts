@@ -1,10 +1,16 @@
 // ai-tutor — the LayRuna "tutor brain" (see CONTRACT.md).
-// v1 modes: chat, lesson, transcribe (kept for backward compatibility).
-// v2 modes: scenario, lesson_plan, lesson_reteach, check_answer, cafe_turn, profile_update.
+// v1 modes: lesson, transcribe (kept for backward compatibility). The open `chat` mode was removed
+// (phase 1): it accepted any system prompt, i.e. a free general-purpose GPT proxy.
+// v2 modes: scenario, lesson_plan, lesson_reteach, check_answer, cafe_turn, profile_update, translate.
+// v2 assist modes (phase 2, brain/assist.ts): study_tips, weekly_report, story, evaluate_speaking,
+// refine_placement, image (Pro+).
 // Requires a signed-in Supabase user (Authorization: Bearer <access token>).
 // Secret: OPENAI_API_KEY (set with `supabase secrets set`). SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided automatically to Edge Functions.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.41.1";
+import { consume, GuardError, requireLayerAccess, requireMember, requireTier } from "../_shared/guard.ts";
+import {
+  handleEvaluateSpeaking, handleImage, handleRefinePlacement, handleStory, handleStudyTips, handleTranslateBatch, handleWeeklyReport,
+} from "./brain/assist.ts";
 import { handleCafeTurn } from "./brain/cafe.ts";
 import type { Auth } from "./brain/context.ts";
 import { corsHeaders, HttpError, json, str } from "./brain/http.ts";
@@ -15,36 +21,13 @@ import { type ChatMsg, chatJSON as brainChatJSON, OPENAI_TIMEOUT_MS, openAIKey }
 const CHAT_MODEL = "gpt-4o-mini";
 const MAX_JSON_BODY = 128 * 1024;
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
-const MAX_MESSAGES = 12;
-const MAX_MESSAGE_CHARS = 2000;
-const MAX_SYSTEM_CHARS = 6000;
 const MAX_CARDS = 30;
 const MAX_CARD_CHARS = 200;
 const ALLOWED_AUDIO = ["audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/m4a", "audio/x-m4a", "video/webm", "video/mp4"];
 
 // ---------- helpers ----------
 
-async function requireUser(req: Request): Promise<Auth> {
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    throw new HttpError(401, "Missing auth header");
-  }
-  const userClient = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_ANON_KEY")!,
-    {
-      global: { headers: { Authorization: authHeader } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    },
-  );
-  const { data: { user }, error } = await userClient.auth.getUser();
-  if (error || !user || (user as { is_anonymous?: boolean }).is_anonymous) {
-    throw new HttpError(401, "Sign in required");
-  }
-  return { userId: user.id, client: userClient };
-}
-
-// Very small in-memory per-user limiter (per edge-function instance; best effort only).
+// Burst limiter (per instance). Daily fair-use limits are enforced in the database (_shared/guard.ts).
 // v1 modes: 30/min. v2 modes (tutor brain turns): 60/min, counted separately.
 const RATE_WINDOW_MS = 60_000;
 const limits = { v1: { max: 30, hits: new Map<string, number[]>() }, v2: { max: 60, hits: new Map<string, number[]>() } };
@@ -60,57 +43,6 @@ function rateLimit(userId: string, bucket: "v1" | "v2") {
 
 async function chatJSON(system: string, messages: { role: string; content: string }[], maxTokens: number, temperature: number): Promise<Record<string, unknown>> {
   return await brainChatJSON(system, messages as ChatMsg[], { model: CHAT_MODEL, temperature, maxTokens, tag: "v1" });
-}
-
-// ---------- mode: chat ----------
-
-async function handleChat(body: Record<string, unknown>): Promise<Response> {
-  const baseLang = str(body.baseLanguageName, 60) || "English";
-  const targetLang = str(body.targetLanguageName, 60);
-  if (!targetLang) throw new HttpError(400, "targetLanguageName is required");
-  const system = str(body.system, MAX_SYSTEM_CHARS);
-
-  if (!Array.isArray(body.messages)) throw new HttpError(400, "messages must be an array");
-  const messages = body.messages
-    .filter((m): m is { role: string; content: string } =>
-      !!m && typeof m === "object" &&
-      ((m as { role?: unknown }).role === "user" || (m as { role?: unknown }).role === "assistant") &&
-      typeof (m as { content?: unknown }).content === "string"
-    )
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }))
-    .slice(-MAX_MESSAGES);
-  if (messages.length === 0) throw new HttpError(400, "messages is empty");
-
-  const fullSystem = `${system}
-
-RESPONSE FORMAT (mandatory): Respond with a single JSON object only, no prose outside it:
-{
-  "reply": string — your reply in ${targetLang}, 2-3 short sentences,
-  "translation": string — the reply translated into ${baseLang},
-  "corrections": [{"wrong": string, "right": string, "tip": string (in ${baseLang})}] — 0 to 2 items, only genuine mistakes from the student's LAST message; empty array if none,
-  "suggestions": [string] — 2 to 3 short things the student could say next, in ${targetLang}
-}`;
-
-  const out = await chatJSON(fullSystem, messages, 220, 0.8);
-
-  const reply = typeof out.reply === "string" ? out.reply.trim() : "";
-  if (!reply) throw new HttpError(502, "AI reply missing");
-  const translation = typeof out.translation === "string" ? out.translation.trim() : "";
-  const corrections = (Array.isArray(out.corrections) ? out.corrections : [])
-    .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
-    .map((c) => ({
-      wrong: typeof c.wrong === "string" ? c.wrong.trim() : "",
-      right: typeof c.right === "string" ? c.right.trim() : "",
-      tip: typeof c.tip === "string" ? c.tip.trim() : "",
-    }))
-    .filter((c) => c.wrong && c.right && c.wrong !== c.right)
-    .slice(0, 2);
-  const suggestions = (Array.isArray(out.suggestions) ? out.suggestions : [])
-    .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-    .map((s) => s.trim())
-    .slice(0, 3);
-
-  return json({ reply, translation, corrections, suggestions });
 }
 
 // ---------- mode: lesson ----------
@@ -214,10 +146,12 @@ async function handleTranscribe(req: Request): Promise<Response> {
   if (type && !ALLOWED_AUDIO.includes(type)) throw new HttpError(415, `Unsupported audio type: ${type}`);
 
   const language = str(form.get("language"), 5).toLowerCase();
-  const prompt = str(form.get("prompt"), 500);
+  // Honest transcription: the client's prompt (which used to contain the expected answer and so
+  // nudged Whisper towards "correct") is ignored.
 
   // Whisper infers format from the filename extension.
-  const ext = type.includes("mp4") || type.includes("m4a") ? "mp4"
+  const ext = type.includes("m4a") ? "m4a"   // iOS AVAudioRecorder (AAC in an M4A container)
+    : type.includes("mp4") ? "mp4"
     : type.includes("ogg") ? "ogg"
     : type.includes("mpeg") ? "mp3"
     : "webm";
@@ -226,7 +160,6 @@ async function handleTranscribe(req: Request): Promise<Response> {
   upstream.append("model", "whisper-1");
   upstream.append("response_format", "json");
   if (/^[a-z]{2}$/.test(language)) upstream.append("language", language);
-  if (prompt) upstream.append("prompt", prompt);
 
   let res: Response;
   try {
@@ -252,7 +185,10 @@ async function handleTranscribe(req: Request): Promise<Response> {
 
 // ---------- entry ----------
 
-const V2_MODES = new Set(["scenario", "lesson_plan", "lesson_reteach", "check_answer", "cafe_turn", "profile_update", "translate"]);
+const V2_MODES = new Set([
+  "scenario", "lesson_plan", "lesson_reteach", "check_answer", "cafe_turn", "profile_update", "translate",
+  "study_tips", "weekly_report", "story", "evaluate_speaking", "refine_placement", "image",
+]);
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -261,11 +197,12 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    const auth = await requireUser(req);
+    const auth = await requireMember(req);
 
     const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
     if (contentType.startsWith("multipart/form-data")) {
       rateLimit(auth.userId, "v1");
+      await consume(auth, "speech");
       return await handleTranscribe(req);
     }
 
@@ -281,10 +218,15 @@ Deno.serve(async (req) => {
 
     const mode = typeof body.mode === "string" ? body.mode : "";
     rateLimit(auth.userId, V2_MODES.has(mode) ? "v2" : "v1");
+    // Story images (DALL·E) are Pro/Premium; checked before charging the daily allowance.
+    if (mode === "image") requireTier(auth, "pro", "story images");
+    await consume(auth, "brain");
+    // Free covers Layer 1; teaching and role-play for Layer 2+ need Pro (enforced when ENFORCE_TIERS=1).
+    if (mode === "lesson_plan" || mode === "lesson_reteach" || mode === "cafe_turn" || mode === "lesson") {
+      requireLayerAccess(auth, str(body.layerCode, 20));
+    }
 
     switch (mode) {
-      case "chat":
-        return await handleChat(body);
       case "lesson":
         return await handleLesson(body);
       case "transcribe":
@@ -302,12 +244,25 @@ Deno.serve(async (req) => {
       case "profile_update":
         return await handleProfileUpdate(body, auth);
       case "translate":
-        return await handleTranslate(body);
+        return Array.isArray(body.texts) ? await handleTranslateBatch(body) : await handleTranslate(body);
+      case "study_tips":
+        return await handleStudyTips(body);
+      case "weekly_report":
+        return await handleWeeklyReport(body);
+      case "story":
+        return await handleStory(body);
+      case "evaluate_speaking":
+        return await handleEvaluateSpeaking(body);
+      case "refine_placement":
+        return await handleRefinePlacement(body);
+      case "image":
+        return await handleImage(body);
       default:
-        throw new HttpError(400, `mode must be one of: chat, lesson, transcribe, ${[...V2_MODES].join(", ")}`);
+        throw new HttpError(400, `mode must be one of: lesson, transcribe, ${[...V2_MODES].join(", ")}`);
     }
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof GuardError) return json({ error: e.message, code: e.code }, e.status);
     console.error("ai-tutor error", (e as Error)?.name ?? "unknown", String((e as Error)?.message ?? "").slice(0, 120));
     return json({ error: "Internal error" }, 500);
   }

@@ -1,6 +1,6 @@
 // v2 modes: scenario, check_answer, profile_update.
 import {
-  type Auth, getScenario, l10n, loadProfile, repairBaseLanguage, resolveUiLang, saveProfile, type TextRef,
+  type Auth, getScenario, l10n, loadProfile, placeLine, repairBaseLanguage, resolveUiLang, saveProfile, type TextRef,
 } from "./context.ts";
 import { clamp, HttpError, isObj, json, num, str, strArray } from "./http.ts";
 import { chatJSON } from "./openai.ts";
@@ -37,19 +37,33 @@ export async function handleCheckAnswer(body: Record<string, unknown>): Promise<
   if (!learnerAnswer) throw new HttpError(400, "learnerAnswer is required");
   const B = str(body.baseLanguageName, 60) || languageName(baseLang) || "English";
   const T = str(body.targetLanguageName, 60) || languageName(targetLang);
+  const region = str(body.region, 12) || targetLang;
+  const place = placeLine(region, targetLang);
 
   const out = await chatJSON(
-    `You grade a language learner's answer fairly. The learner's base language is ${B}; they answer in ${T}.
-Grading rules:
-- What counts is meaning and grammar. The answer is correct if it expresses the same meaning as ANY of the expected answers with correct ${T} grammar (natural paraphrases and different word order are fine).
-- Ignore accents/diacritics, punctuation and capitalisation completely.${/^(ja|zh|ko)/.test(targetLang) ? `\n- Accept script variants (kana vs kanji, simplified vs traditional characters, spacing).` : ""}
-- A small slip that does not change the meaning (typo in one letter) gets correct=true with a lower score and a short note.
-- Wrong meaning, missing key words, or a grammar error that a native speaker would clearly notice → correct=false.
-Respond with JSON only: {"correct": boolean, "score": number 0-1, "feedback": string (ONE short, encouraging sentence in ${B}; if not fully correct it MUST name the specific mistake, e.g. which word or ending was wrong and why, quoting the ${T} word; never generic advice like "keep practising"), "corrected": string (the best ${T} answer: the learner's answer fixed if it was close, else the closest expected answer)}`,
+    `You are a native ${T} speaker from ${place} and an experienced ${T} teacher, grading a learner whose base language is ${B}.
+The "expected" answers are EXAMPLES from the learner's deck, not the only right answers. Judge whether the learner's answer would work in real life, in ${place}, for the situation in the question.
+
+Decide step by step (fill the fields in this order):
+1. "task": what the learner has to communicate (one short phrase, in English).
+2. "meaning": does the answer communicate that? "yes" if a native would understand it as doing the task — synonyms, colloquial words, regional words and everyday slang count (e.g. in Spain "¿me pones una caña?" = asking for a (small) beer; in Mexico "una chela" = a beer). "no" if it asks for/says something different (e.g. wine instead of beer) or misses a key part.
+3. "grammar": "ok", "slip" or "error". "slip" = small mistakes that don't block understanding: a spelling typo, a wrong gender/article or ending ("un cerveza"), a missing small word — a native would understand perfectly. "error" ONLY when the mistake changes or blurs the meaning (wrong verb/person that changes who does what, wrong tense that changes the meaning, word order that makes it unclear). Ignore accents/diacritics, punctuation and capitalisation completely.${/^(ja|zh|ko)/.test(targetLang) ? " Accept script variants (kana vs kanji, simplified vs traditional characters, spacing)." : ""}
+4. "register": "natural" (how people there really talk in this situation, including casual/slang where it fits), "stiff" (correct but textbook, overly formal or odd — a native wouldn't say it like that; being too formal or too polite is ALWAYS "stiff", never "wrong") or "wrong" (only when clearly rude or offensive, or very familiar slang with someone it would offend, e.g. an official).
+5. "correct": true when meaning is "yes", grammar is "ok" or "slip", and register is not "wrong". Being different from the expected answers is NEVER a reason for false.
+6. "score": 0–1 (1 = natural and correct; slip or stiff ≈ 0.7–0.85; wrong ≈ 0–0.4).
+7. "feedback": ONE short, warm sentence in ${B}. If not correct: name the specific problem, quoting the ${T} word (never generic advice). If correct with a slip: point out the slip. If correct but stiff: say how people in ${place} would usually say it, quoting the ${T}. If correct and natural with a colloquial/local expression: say so warmly. Otherwise a brief well-done.
+8. "corrected": the best ${T} answer — the learner's own answer if it was correct and natural; otherwise their answer fixed if it was close, else the closest expected answer.
+Respond with JSON only: {"task":string,"meaning":"yes"|"no","grammar":"ok"|"slip"|"error","register":"natural"|"stiff"|"wrong","correct":boolean,"score":number,"feedback":string,"corrected":string}`,
     [{ role: "user", content: JSON.stringify({ question: prompt, expected, learnerAnswer }) }],
-    { model: "gpt-4o-mini", temperature: 0, maxTokens: 200, tag: "check" },
+    { model: "gpt-4o", temperature: 0, maxTokens: 320, tag: "check" },
   );
-  const correct = out.correct === true;
+  // The verdict follows the stepwise judgement (meaning + grammar + register), not literal overlap.
+  const judged = out.meaning === "yes" || out.meaning === "no"
+    ? out.meaning === "yes" && out.grammar !== "error" && out.register !== "wrong"
+    : out.correct === true;
+  // Slips and stiff-but-understood answers pass with a lower score and a note (contract: a small slip
+  // that doesn't change the meaning is correct).
+  const correct = judged || (out.meaning === "yes" && out.register !== "wrong" && num(out.score, 0) >= 0.7);
   const score = Math.round(clamp(num(out.score, correct ? 1 : 0), 0, 1) * 100) / 100;
   let feedback = str(out.feedback, 300);
   let corrected = str(out.corrected, 200) || expected[0];

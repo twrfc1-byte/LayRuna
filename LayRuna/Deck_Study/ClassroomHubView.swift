@@ -40,6 +40,7 @@ struct ClassroomLessonSheet: View {
 struct ClassroomHubView: View {
     @AppStorage("placementLevelCode") private var placementLevelCode = "L0"
     @ObservedObject private var progressService = ProgressService.shared
+    @ObservedObject private var sessions = LearningSessionStore.shared
     @State private var lessonRoute: ClassroomLessonRoute?
     @State private var cafeRoute: ClassroomLessonRoute?
     @State private var expandedGroupId: String? = "beginner"
@@ -69,8 +70,12 @@ struct ClassroomHubView: View {
                                         expandedGroupId = expandedGroupId == group.id ? nil : group.id
                                     }
                                 },
+                                summaries: sessions.summaries,
                                 onOpenLesson: { layer in
                                     lessonRoute = ClassroomLessonRoute(layer: layer)
+                                },
+                                onOpenCafe: { layer in
+                                    cafeRoute = ClassroomLessonRoute(layer: layer)
                                 }
                             )
                         }
@@ -83,6 +88,11 @@ struct ClassroomHubView: View {
                 }
             }
         }
+        // Rebuild the list when progress changes — but not the covers, or an open lesson is
+        // dismissed and restarted the moment it saves progress.
+        .id(progressService.progressHydrationToken)
+        // Open lessons / café scenes ("Continue"): one query per appearance.
+        .onAppear { Task { await sessions.refreshSummaries() } }
         .fullScreenCover(item: $lessonRoute) { route in
             ClassroomLessonSheet(
                 layer: route.layer,
@@ -109,7 +119,6 @@ struct ClassroomHubView: View {
                 LayRunaCafeView(layer: route.layer, onClose: { cafeRoute = nil })
             }
         }
-        .id(progressService.progressHydrationToken)
     }
 
     private var headerSection: some View {
@@ -165,7 +174,9 @@ private struct ClassroomGroupSection: View {
     let isExpanded: Bool
     let placementLevelCode: String
     let onToggle: () -> Void
+    var summaries: [String: LearningSessionSummary] = [:]
     let onOpenLesson: (Layer) -> Void
+    var onOpenCafe: (Layer) -> Void = { _ in }
 
     private var unlockedCount: Int {
         group.layers.filter { LayerUnlockHelper.isLayerUnlocked($0, placementLevelCode: placementLevelCode) }.count
@@ -216,13 +227,23 @@ private struct ClassroomGroupSection: View {
             if isExpanded {
                 VStack(spacing: LayRunaTheme.Spacing.sm) {
                     ForEach(group.layers) { layer in
-                        ClassroomLayerRowView(
-                            layer: layer,
-                            isUnlocked: LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevelCode),
-                            progress: layerProgress(for: layer),
-                            lockReason: lockReason(for: layer),
-                            onOpenLesson: { onOpenLesson(layer) }
-                        )
+                        let unlocked = LayerUnlockHelper.isLayerUnlocked(layer, placementLevelCode: placementLevelCode)
+                        VStack(spacing: 6) {
+                            ClassroomLayerRowView(
+                                layer: layer,
+                                isUnlocked: unlocked,
+                                progress: layerProgress(for: layer),
+                                lockReason: lockReason(for: layer),
+                                onOpenLesson: { onOpenLesson(layer) }
+                            )
+                            if unlocked, let lesson = summaries[LearningSessionStore.summaryKey(.lesson, layer.code)] {
+                                ResumeContinuePill(summary: lesson) { onOpenLesson(layer) }
+                            }
+                            if unlocked, LayerUnlockHelper.isCafeOpen(layerCode: layer.code),
+                               let cafe = summaries[LearningSessionStore.summaryKey(.cafe, layer.code)] {
+                                ResumeContinuePill(summary: cafe) { onOpenCafe(layer) }
+                            }
+                        }
                     }
                 }
                 .padding(.top, LayRunaTheme.Spacing.sm)
